@@ -783,8 +783,8 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
         self.assertEqual(working_dir, "head")
         self.assertEqual(block.strip().splitlines(), [
-            "python -m pip install --upgrade pip",
-            "python -m pip install -r requirements/test.txt",
+            "python -m pip install --require-hashes --only-binary=:all: "
+            "--retries 8 --timeout 60 -r requirements/test.txt",
         ])
 
     def test_small_checkout_pins_unit_discovery_population(self):
