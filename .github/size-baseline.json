@@ -1,11 +1,11 @@
 {
   "trees": {
-    "tests/": 24983
+    "tests/": 24980
   },
   "schema_version": 1,
   "baseline": {
     ".github/workflows/release.yml": 524,
-    ".github/workflows/tests.yml": 1372,
+    ".github/workflows/tests.yml": 1281,
     "scripts/ci/aggregate_gate.py": 769,
     "scripts/ci/compare_counters.py": 991,
     "scripts/ci/counter.py": 781,
@@ -17,7 +17,7 @@
     "tests/test_aggregate_gate.py": 1204,
     "tests/test_baseline.py": 894,
     "tests/test_changes_detect.py": 745,
-    "tests/test_ci_workflows.py": 1087,
+    "tests/test_ci_workflows.py": 1084,
     "tests/test_common.py": 1297,
     "tests/test_compare_counters.py": 565,
     "tests/test_counter.py": 732,
