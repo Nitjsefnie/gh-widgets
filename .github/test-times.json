@@ -444,7 +444,8 @@
       ],
       "tests/test_install.py": [
         4.18,
-        5.4
+        5.4,
+        2.94
       ],
       "tests/test_install_python.py": [
         0.0
@@ -779,7 +780,8 @@
         0.03
       ],
       "tests/test_impact_unresolved.py": [
-        0.18
+        0.18,
+        1.28
       ],
       "tests/test_install.py": [
         0.01
@@ -976,7 +978,8 @@
       "tests/test_popularity.py": [
         5.68,
         3.89,
-        7.73
+        7.73,
+        10.05
       ],
       "tests/test_population_digest.py": [
         4.0,
