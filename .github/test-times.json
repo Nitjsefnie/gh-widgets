@@ -34,11 +34,6 @@
         2.42,
         6.94
       ],
-      "tests/test_commit_scopes.py": [
-        13.14,
-        19.34,
-        7.66
-      ],
       "tests/test_common.py": [
         0.38
       ],
@@ -221,10 +216,6 @@
         5.3,
         8.43
       ],
-      "tests/test_commit_scopes.py": [
-        12.36,
-        19.79
-      ],
       "tests/test_common.py": [
         0.3
       ],
@@ -400,10 +391,6 @@
         2.49,
         3.74
       ],
-      "tests/test_commit_scopes.py": [
-        3.55,
-        4.84
-      ],
       "tests/test_common.py": [
         0.22
       ],
@@ -571,10 +558,6 @@
         1.99,
         3.7
       ],
-      "tests/test_commit_scopes.py": [
-        2.99,
-        5.25
-      ],
       "tests/test_common.py": [
         0.17
       ],
@@ -740,10 +723,6 @@
       "tests/test_ci_workflows.py": [
         4.56,
         3.23
-      ],
-      "tests/test_commit_scopes.py": [
-        39.84,
-        27.08
       ],
       "tests/test_common.py": [
         0.74
@@ -922,11 +901,6 @@
         4.15,
         2.26,
         5.57
-      ],
-      "tests/test_commit_scopes.py": [
-        37.39,
-        25.79,
-        52.55
       ],
       "tests/test_common.py": [
         0.57
