@@ -221,7 +221,7 @@ jobs:
             lint        # tests.yml, job `lint`
             pyright     # tests.yml, job `pyright`
             speed       # tests.yml, job `speed`
-            pip-audit   # tests.yml, job `pip-audit`
+            pip-audit   # audit.yml, job `pip-audit`
             analyze     # tests.yml, job `analyze`
             plan        # tests.yml, job `plan`
             test        # tests.yml, job `test` (six-cell matrix)

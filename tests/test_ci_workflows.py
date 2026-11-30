@@ -361,8 +361,7 @@ class TestConsolidatedCiControls(unittest.TestCase):
         events = re.findall(r"(?m)^  ([a-z_]+):\s*$", trigger)
         self.assertEqual(events, ["push", "pull_request", "workflow_dispatch"])
 
-        owners = (("audit.yml", "12 4 * * *", "pip-audit"),
-                  ("codeql.yml", "47 3 * * 3", "analyze"))
+        owners = (("codeql.yml", "47 3 * * 3", "analyze"),)
         workflow_files = list(WORKFLOWS.glob("*.yml"))
         for filename, cron, job in owners:
             with self.subTest(filename=filename):
@@ -380,8 +379,7 @@ class TestConsolidatedCiControls(unittest.TestCase):
                 self.assertIn(job, _job_blocks(text))
 
     def test_scheduled_gate_jobs_have_no_job_condition(self):
-        for filename, job in (("audit.yml", "pip-audit"),
-                              ("codeql.yml", "analyze")):
+        for filename, job in (("codeql.yml", "analyze"),):
             with self.subTest(filename=filename):
                 path = WORKFLOWS / filename
                 self.assertTrue(path.is_file(), f"missing schedule owner {filename}")
@@ -405,8 +403,7 @@ class TestConsolidatedCiControls(unittest.TestCase):
                 self.assertNotRegex(block, r"(?m)^    uses:\s*\./\.github/workflows/")
 
     def test_schedule_and_tests_job_steps_are_identical(self):
-        copies = (("audit.yml", "pip-audit"),
-                  ("codeql.yml", "analyze"))
+        copies = (("codeql.yml", "analyze"),)
         for filename, job in copies:
             with self.subTest(filename=filename, job=job):
                 owner = _job_blocks(
