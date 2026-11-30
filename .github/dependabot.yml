@@ -2,7 +2,7 @@
 # a tool or library release must never turn CI red on an unchanged commit.
 # The cost of that choice is that pins go stale silently, and a stale pin is
 # how a fixed CVE stays exploitable. Dependabot pays that cost back — it is
-# the counterpart to the pip-audit job in tests.yml, which detects the problem
+# the counterpart to the pip-audit job in audit.yml, which detects the problem
 # but cannot fix it.
 #
 # There is no npm entry and no eslint here: this repo has no JavaScript at

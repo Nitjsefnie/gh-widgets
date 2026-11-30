@@ -1015,7 +1015,7 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
         # and this one, which cannot wait
         # on itself. Hoisted so the completeness check below and the
         # per-file checks agree on one literal rather than two copies.
-        excluded = {"claim.yml", "pr-gate.yml", "audit.yml", "codeql.yml",
+        excluded = {"claim.yml", "pr-gate.yml", "codeql.yml",
                     "targeted-blame-audit.yml", "gitfame-pool-probe.yml",
                     "gitfame-resync-memory.yml", "release.yml",
                     "scorecard.yml", "test-ratchet-comment.yml",
