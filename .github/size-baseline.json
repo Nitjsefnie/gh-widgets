@@ -5,7 +5,7 @@
   "schema_version": 1,
   "baseline": {
     ".github/workflows/release.yml": 524,
-    ".github/workflows/tests.yml": 1376,
+    ".github/workflows/tests.yml": 1372,
     "scripts/ci/aggregate_gate.py": 769,
     "scripts/ci/compare_counters.py": 991,
     "scripts/ci/counter.py": 781,
