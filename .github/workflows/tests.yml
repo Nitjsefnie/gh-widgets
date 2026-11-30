@@ -1329,10 +1329,10 @@ jobs:
         uses: Nitjsefnie-Actions/freshness@5edc2a45ff894cf49c5cc8d293bbae0af33507d4 # v1.0.0
 
       - name: Refuse a commit whose scope names a workflow outside the ci type
-        # CONTRIBUTING.md allows workflow-name or file-stem scopes only with
-        # type ci. Only outgoing commits are judged, after the freshness step:
-        # both checks fetch main and must read the rebased head.
-        run: python3 scripts/ci/commit_scopes.py
+        # Stems too (CONTRIBUTING.md). After freshness: both fetch main and must read the rebased head.
+        uses: Nitjsefnie-Actions/commit-scopes@8de5cf8631e2cbb0069ebf840918c07ff5f05f74 # v1.1.0
+        with:
+          workflow-stems: 'true'
 
   aggregate:
     # The required check always reports on pull requests and main pushes,

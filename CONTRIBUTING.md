@@ -381,15 +381,13 @@ same format: Dependabot commits pip bumps as `build(deps)` or
 `build(deps-dev)` and GitHub Actions bumps as `ci(deps)`.
 
 A workflow's name (its top-level `name:`) or file stem is a scope only with
-the `ci` type: use `ci(tests)` for the tests workflow. The
-`scripts/ci/commit_scopes.py` check enforces this on unmerged commits only
-(`origin/main..HEAD`); already-merged history is never re-judged.
-This repository runs its own copy of that check rather than
-`Nitjsefnie-Actions/commit-scopes` v1.0.0: the action collects only each
-workflow's top-level `name:`, and a name such as `pr gate` has a space and can
-never be a scope, so it would pass `fix(pr-gate)`, `feat(size-baseline)` and
-the other stem scopes this rule covers. Adopt the action once it reads file
-stems.
+the `ci` type: use `ci(tests)` for the tests workflow. The `gates` job
+enforces this with `Nitjsefnie-Actions/commit-scopes`, whose
+`workflow-stems: 'true'` adds each file stem beside the top-level `name:`, on
+unmerged commits only (`origin/main..HEAD`); already-merged history is never
+re-judged. A name with a space is a scope like any other and is judged the
+same way: `pr-gate.yml` is named `pr gate`, so `fix(pr gate)` and
+`fix(pr-gate)` are both refused.
 
 ## House style
 
