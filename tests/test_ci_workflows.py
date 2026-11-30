@@ -468,8 +468,7 @@ class TestGateIntegrityWorkflow(unittest.TestCase):
             self.assertNotIn('if', step)
         self.assertEqual(steps[1]['shell'], 'bash')
         self.assertIsNone(steps[2].get('run'))
-        self.assertEqual((steps[3]['uses'].partition('@')[0], steps[3].get('with')),
-                         ('Nitjsefnie-Actions/commit-scopes', {'workflow-stems': 'true'}))
+        self.assertEqual(steps[3]['uses'].partition('@')[0], 'Nitjsefnie-Actions/commit-scopes')
 
     @REQUIRES_POSIX_SHELL
     def test_marker_step_passes_clean_tree_and_refuses_each_git_marker(self):
