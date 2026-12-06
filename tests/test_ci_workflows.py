@@ -234,7 +234,7 @@ class TestSecretsScanWorkflow(unittest.TestCase):
         self.assertTrue(self.gitleaks_job)
         self.assertRegex(self.secrets_text, r"(?m)^permissions:\n  contents: read\n\n")
         self.assertRegex(self.secrets_text, "(?m)^concurrency:\n  group: " + re.escape(
-            "secrets-${{ github.ref }}${{ github.event_name == 'push' && format('-{0}', github.sha) || '' }}")
+            "secrets-${{ github.event_name == 'push' && github.sha || github.ref }}")
             + r"\n  cancel-in-progress: true\n\n")
         self.assertRegex(self.gitleaks_job, r"(?m)^    runs-on: ubuntu-latest$")
         self.assertRegex(self.gitleaks_job, r"(?m)^    timeout-minutes: 10$")
@@ -685,7 +685,7 @@ class TestRatchetPushWorkflow(unittest.TestCase):
                          "github.event.workflow_run.head_repository.full_name == github.repository")
         self.assertEqual(self.job["environment"], "main-push")
         self.assertEqual(self.job["timeout-minutes"], 15)
-        self.assertEqual(self.job["permissions"], {"actions": "read", "contents": "read"})
+        self.assertEqual(self.job["permissions"], {"actions": "read"})
 
     def test_only_the_triggering_runs_ratchet_artifact_is_downloaded(self):
         listing = self._step("List the triggering run's artifacts")
