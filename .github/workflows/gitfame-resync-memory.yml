@@ -212,7 +212,6 @@ jobs:
             *)    echo "FATAL: unknown build arm '$GH_WIDGETS_BUILD'"; exit 1 ;;
           esac
           python3 -m venv "/tmp/venv-$GH_WIDGETS_BUILD"
-          "/tmp/venv-$GH_WIDGETS_BUILD/bin/pip" install -q --upgrade pip
           "/tmp/venv-$GH_WIDGETS_BUILD/bin/pip" install -q "$spec"
           "/tmp/venv-$GH_WIDGETS_BUILD/bin/git-fame" --version
           # Every arm must genuinely have --jobs, or the comparison is

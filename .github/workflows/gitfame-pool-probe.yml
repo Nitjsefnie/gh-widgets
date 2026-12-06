@@ -87,7 +87,6 @@ jobs:
               *)    echo "FATAL: unknown build arm '$build'"; exit 1 ;;
             esac
             python3 -m venv "/tmp/venv-$build"
-            "/tmp/venv-$build/bin/pip" install -q --upgrade pip
             "/tmp/venv-$build/bin/pip" install -q "$spec"
             echo "--- $build: $("/tmp/venv-$build/bin/git-fame" --version) ---"
             "/tmp/venv-$build/bin/git-fame" --help | grep -q -- '--jobs'

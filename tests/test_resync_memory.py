@@ -310,8 +310,8 @@ class WorkflowSteps(unittest.TestCase):
             done, root = self.run_step("measure", name, env={"GH_WIDGETS_BUILD": build, "GH_WIDGETS_NEW_REF": "my-ref"})
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             self.assertEqual(sorted(p.name for p in root.glob("venv-*")), [f"venv-{build}"])
-            upgrade, install = (root / "record").read_text(encoding="utf-8").splitlines()
-            self.assertEqual(upgrade, "install -q --upgrade pip")
+            (install,) = (root / "record").read_text(encoding="utf-8").splitlines()
+            self.assertNotIn("--upgrade", install)
             installs[build] = install
         self.assertEqual(len(set(installs.values())), 3, installs)
         self.assertTrue(installs["new"].endswith("git-fame@my-ref"), installs)
