@@ -208,7 +208,7 @@ class TestRatchetPushesHaveTheirOwnGroup(unittest.TestCase):
         self.assertGreaterEqual(checked, 5)
 
     def test_other_pushes_keep_their_workflow_group(self):
-        expected = {"secrets.yml": "secrets-refs/heads/main-sha-101", "release.yml": "release"}
+        expected = {"secrets.yml": "secrets-sha-101", "release.yml": "release"}
         workflows = push_workflows()
         for name, group in expected.items():
             for context in (HUMAN, NO_HEAD_COMMIT):
