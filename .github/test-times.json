@@ -755,7 +755,8 @@
       ],
       "tests/test_impact.py": [
         13.97,
-        9.08
+        9.08,
+        20.11
       ],
       "tests/test_impact_bots.py": [
         0.27
