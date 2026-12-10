@@ -741,7 +741,8 @@
         0.0
       ],
       "tests/test_data.py": [
-        1.29
+        1.29,
+        3.27
       ],
       "tests/test_e2e_bench.py": [
         69.47,
