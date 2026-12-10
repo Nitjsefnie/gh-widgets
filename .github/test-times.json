@@ -287,7 +287,8 @@
         0.02
       ],
       "tests/test_popularity.py": [
-        1.16
+        1.16,
+        2.2
       ],
       "tests/test_population_digest.py": [
         1.72,
@@ -628,7 +629,8 @@
         0.43
       ],
       "tests/test_population_digest.py": [
-        1.68
+        1.68,
+        2.7
       ],
       "tests/test_ratchet_concurrency.py": [
         0.03
@@ -838,7 +840,8 @@
         0.02
       ],
       "tests/test_share.py": [
-        1.05
+        1.05,
+        3.16
       ],
       "tests/test_speed_ratchet.py": [
         4.89,
