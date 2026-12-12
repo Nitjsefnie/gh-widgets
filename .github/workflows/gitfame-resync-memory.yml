@@ -1,41 +1,21 @@
 name: gitfame-resync-memory
 
-# Measures the PEAK MEMORY of a full `render-impact.py --resync` under two
-# git-fame builds, to size one specific behavioural difference between them.
-#
-# Why this exists. Upstream git-fame 4.0.0 runs the per-file `git blame` calls
-# through `tqdm.contrib.concurrent.thread_map`, which is `list(ex.map(...))`:
-# every file is submitted to the pool up front and every file's blame output is
-# retained until the whole repo is done. The Nitjsefnie-OSC fork uses a bounded
-# window (`imap_bounded`, at most min(2*jobs, jobs+4) outstanding) and consumes
-# results as a generator. Both run the same number of blames concurrently, so
-# this is a memory question, not a throughput one.
-#
-# Why --resync is the workload rather than a synthetic git-fame benchmark: it is
-# the real consumer path AND the maximum-blame case (it ignores the cache and
-# re-blames every repo), so it is exactly the condition under which a dropped
-# work window would show.
-#
-# One full resync both ways runs 30-40 minutes (an indicative wall), past a
-# 20-minute measure job, so each matrix job is ONE run: one arm, one repeat,
-# one of six shards of the pinned repos, on its own runner and cgroup. The
-# report proves every shard ran once and states a repeat's full-resync peak as
-# the max over its shards: the largest single repo sets it, and one shard
-# blames that repo whole. Limits, not measured: memory.peak counts page cache,
-# which a shard's cgroup does not share with other shards' repos; and the
-# clone lookahead (default 3) overlaps that repo's blame with its neighbours
-# in the shard, not the ones a full run clones beside it.
-#
-# This workflow is measurement-only. It never writes to the repo, never
-# publishes an SVG anywhere, and reads only public GitHub data.
+# Measures peak memory of a full `render-impact.py --resync` under two git-fame builds.
+# Upstream git-fame 4.0.0 runs per-file blames through `thread_map` (`list(ex.map(...))`), submitting every file
+# up front and retaining all blame output until the repo is done; the Nitjsefnie-OSC fork bounds the window
+# (`imap_bounded`, at most min(2*jobs, jobs+4) outstanding) and consumes a generator. Concurrency is equal,
+# so this is a memory question, not a throughput one.
+# --resync is the workload because it is the real consumer path and the maximum-blame case (it ignores the cache).
+# A full resync both ways takes 30-40 minutes, past a 20-minute measure job, so each matrix job is one arm, one
+# repeat, one of six shards, on its own runner and cgroup. The report proves every shard ran once and takes a
+# repeat's peak as the max over its shards, since one shard blames the largest repo whole.
+# Unmeasured limits: memory.peak counts page cache, which a shard's cgroup does not share with other shards' repos;
+# the clone lookahead (default 3) overlaps blame only with that shard's neighbouring repos.
+# Measurement-only: never writes to the repo or publishes an SVG; reads only public GitHub data.
 
 on:
-  # Dispatch only. The weekly targeted-vs-git-fame drift audit lives in
-  # targeted-blame-audit.yml, not here. What remains here is a measurement you
-  # ask for when you want it.
-  #
-  # The `inputs.x || <default>` spellings below cost nothing and are what let a
-  # non-dispatch trigger work at all, should one return.
+  # Dispatch only; the weekly drift audit is targeted-blame-audit.yml.
+  # The `inputs.x || <default>` spellings let a non-dispatch trigger work should one return.
   workflow_dispatch:
     inputs:
       repeats:
@@ -82,11 +62,8 @@ permissions:
   contents: read
 
 concurrency:
-  # These dispatch-only measurements run on separate hosted VMs. This group
-  # protects measurement retention, not machine contention.
-  # cancel-in-progress: false preserves in-flight measurements; queue: max
-  # prevents a dispatch from being silently dropped (the default replaces
-  # older pending runs).
+  # Runs use separate VMs, so the group protects measurement retention, not machine contention.
+  # queue: max stops a dispatch being dropped (the default replaces older pending runs).
   group: gitfame-resync-memory-${{ github.ref }}
   cancel-in-progress: false
   queue: max
@@ -104,9 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Nothing in this workflow pushes. Leaving the job token in
-          # .git/config lets any later step — or anything a dependency
-          # pulls in — reuse it.
+          # Nothing here pushes; a token left in .git/config is reusable by any later step.
           persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -165,10 +140,10 @@ jobs:
   measure:
     needs: pins
     runs-on: ubuntu-latest
-    # The targeted-blame-audit's bound for one shard both ways, plus a venv.
+    # The targeted-blame-audit's bound for one shard, plus a venv.
     timeout-minutes: 40
     strategy:
-      # Each run's numbers stand alone; a red one must not cancel the rest.
+      # A red run must not cancel the rest.
       fail-fast: false
       matrix:
         build: ${{ fromJSON(needs.pins.outputs.builds) }}

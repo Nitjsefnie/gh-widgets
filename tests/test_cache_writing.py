@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for ghwidgets_common.py cache-writing helpers. Stdlib only, like the module.
-
-    python3 -m unittest discover -v
-
-No network; no filesystem outside a TemporaryDirectory.
-"""
+"""Tests for the cache-writing helpers in ghwidgets_common.py."""
 import importlib.util
 import json
 import os
@@ -26,8 +21,7 @@ spec.loader.exec_module(common)
 
 
 class CacheWriting(unittest.TestCase):
-    """Two hourly scripts write the impact cache; the lock keeps either
-    writer from reverting the other's cache changes."""
+    """Two hourly scripts write the impact cache; the lock stops either reverting the other."""
 
     def setUp(self):
         # pylint: disable=consider-using-with
@@ -117,16 +111,13 @@ class CacheWriting(unittest.TestCase):
         self.assertEqual(self.read()["version"], 1)
 
     def test_merge_of_a_version_mismatch_keeps_nothing(self):
-        # load_cache already refuses a foreign schema; carrying its keys into
-        # the new payload would mix two layouts in one file.
+        # Carrying a foreign schema's keys over would mix two layouts in one file.
         self.write({"version": 99, "ourloc": {"a/b": {"ours": 7}}})
         common.merge_cache(self.path, 1, {"prs": {}})
         self.assertNotIn("ourloc", self.read())
 
     def test_a_held_lock_stops_a_merge_rather_than_racing_it(self):
-        # The read-modify-write writer must never proceed unlocked: a
-        # whole-file save landing between its read and its write would be
-        # silently reverted, ourloc included.
+        # Unlocked, a whole-file save between its read and write would be silently reverted.
         self.write({"version": 1, "ourloc": {"a/b": {"ours": 7}}})
         before = self.path.read_bytes()
         with common.cache_lock(self.path) as held:
@@ -136,7 +127,6 @@ class CacheWriting(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), before)
 
     def test_a_held_lock_stops_a_whole_file_save(self):
-        # A whole-file writer must leave old cache data alone.
         self.write({"version": 1, "prs": {"old": 1}})
         before = self.path.read_bytes()
         with common.cache_lock(self.path) as held:
@@ -176,8 +166,6 @@ class CacheWriting(unittest.TestCase):
             [p.name for p in Path(self.td.name).glob("*.tmp")], [])
 
     def test_neither_locking_api_degrades_to_unlocked(self):
-        # With neither API, cache_lock yields False and writers fail rather
-        # than bypassing the lock.
         with mock.patch.object(ghwidgets_cache, "fcntl", None), \
                 mock.patch.object(ghwidgets_cache, "msvcrt", None):
             with common.cache_lock(self.path, timeout=0.1) as held:
@@ -186,8 +174,7 @@ class CacheWriting(unittest.TestCase):
             self.assertTrue(held)
 
     def test_the_windows_api_branch_dispatches_to_msvcrt(self):
-        # The dispatch, not the OS: a stub stands in for msvcrt so this
-        # runs on the POSIX cells too, where a real msvcrt cannot exist.
+        # A stub stands in for msvcrt so this runs on POSIX cells, where the real one cannot exist.
         calls = []
 
         class FakeMsvcrt:

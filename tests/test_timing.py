@@ -20,8 +20,6 @@ from tests import _ghw_temp
 
 
 class DeferredClone(futures.Future):
-    """Run a fake clone on a worker only when the test schedules it."""
-
     def __init__(self, function, args):
         super().__init__()
         self.function, self.args = function, args
@@ -46,8 +44,6 @@ class DeferredClone(futures.Future):
 
 
 class DeferredClones:
-    """Model submit/cancel/shutdown with explicitly scheduled workers."""
-
     def __init__(self):
         self.pending = []
 
@@ -70,8 +66,6 @@ class DeferredClones:
 
 
 class RunTiming(unittest.TestCase):
-    """Counts and exclusive phases must survive retries and overlapping work."""
-
     def setUp(self):
         self.clock = 0.0
         self.addCleanup(mock.patch.stopall)
@@ -82,7 +76,6 @@ class RunTiming(unittest.TestCase):
         mock.patch.object(common, 'timing', self.recorder).start()
 
     def test_retry_attempts_and_sleep_are_reported_separately(self):
-        """A 503 costs a request, then back-off, then a second request."""
         def request(_req, **_kwargs):
             self.clock += 2
             if self.clock == 2:
@@ -111,7 +104,7 @@ class RunTiming(unittest.TestCase):
         self.assertIn('attributed=10.000s wall=10.000s gap=0.000s', text)
 
     def test_nested_phases_net_blocking_and_concurrent_processes(self):
-        """Child phases consume their parent's budget; worker time does not."""
+        # Child phases consume their parent's budget; worker time does not.
         with self.recorder.track('phase', 'outer'):
             with self.recorder.track('process', 'git'):
                 self.clock += 2
@@ -136,7 +129,6 @@ class RunTiming(unittest.TestCase):
         self.assertIn('attributed=9.000s wall=10.000s gap=1.000s', text)
 
     def test_endpoint_shapes_drop_names_and_pagination(self):
-        """Pin each endpoint family used by popularity and public identity."""
         shapes = {
             '/user': '/user', '/user/memberships/orgs?per_page=100': '/user/memberships/orgs',
             '/user/repos?affiliation=owner&page=2': '/user/repos',
@@ -152,7 +144,6 @@ class RunTiming(unittest.TestCase):
                 self.assertEqual(common.endpoint_shape(url), expected)
 
     def test_disabled_recorder_does_not_read_clocks_or_print(self):
-        """Disabled hooks must yield normally without observing or reporting."""
         with mock.patch.object(common, 'DEBUG_TIMING', False), \
                 mock.patch.object(common.time, 'monotonic',
                                   side_effect=AssertionError('clock read')), \
@@ -164,7 +155,7 @@ class RunTiming(unittest.TestCase):
         self.assertEqual(self.recorder.totals, {})
 
     def test_public_org_pages_and_failed_requests_are_counted(self):
-        """Public memberships use an injected transport outside gql()."""
+        # Public memberships use an injected transport outside gql().
         response = mock.MagicMock()
         response.__enter__.return_value.read.return_value = b'[{"login":"Public"}]'
         response.__enter__.return_value.headers = {}
@@ -261,7 +252,6 @@ class RunTiming(unittest.TestCase):
         self.assertEqual(self.recorder.named, self.clock)
 
     def test_worker_rest_and_process_intervals_reattribute_to_their_rows(self):
-        """A pool worker's REST and process intervals move into their own rows."""
         samples = []
 
         def work():
@@ -285,10 +275,7 @@ class RunTiming(unittest.TestCase):
 
 
 class RendererTiming(unittest.TestCase):
-    """Exercise main() and real I/O seams rather than just the accumulator."""
-
     def test_all_main_entry_points_report_even_on_failure(self):
-        """Each CLI owns its report lifetime, including an early failure."""
         modules = (test_render.render, test_stars.stars, test_popularity.popularity,
                    test_impact_fallback.render_impact, test_responsiveness.resp)
         for module in modules:
@@ -304,7 +291,6 @@ class RendererTiming(unittest.TestCase):
                 self.assertIn('unattributed', output.getvalue())
 
     def test_profile_full_render_is_byte_identical_with_flag_off_and_on(self):
-        """Run the real profile publisher against the existing fake API."""
         render = test_render.render
         self.assertTrue(hasattr(render.main, '__wrapped__'), 'main timing missing')
         with _ghw_temp.tempdir() as directory:
@@ -321,8 +307,7 @@ class RendererTiming(unittest.TestCase):
                     dates.now.return_value = fixed_now
                     text, _ = test_render.run_main_capturing_output(
                         test_render.FakeAPI(), root, cache)
-                # Every arm uses the same acquisition timestamp so complete
-                # cache bytes, as well as published SVG bytes, can be compared.
+                # One timestamp for every arm so cache bytes compare too.
                 files = {p.name: p.read_bytes() for p in root.glob('*.svg')}
                 files['cache'] = cache.read_bytes()
                 if baseline is None:
@@ -333,11 +318,9 @@ class RendererTiming(unittest.TestCase):
                 else:
                     self.assertEqual(text, stdout)
                     self.assertNotIn('timing', text)
-                # Each arm starts cold, with the same API input population.
                 cache.unlink()
 
     def test_env_name_is_read_once_by_common_and_impact(self):
-        """Both import-time switches read the new name and retain that value."""
         # Load fresh modules without mutating the suite's shared donor modules.
         assert common.__file__ is not None
         source = Path(common.__file__)
@@ -355,7 +338,6 @@ class RendererTiming(unittest.TestCase):
                 self.assertEqual(result.stdout.strip(), str(bool(enabled)))
 
     def test_popularity_rest_retries_and_git_commands_reach_recorder(self):
-        """Exercise popularity's own transport and its empty-history probes."""
         module = test_popularity.popularity
         with mock.patch.object(module.common, 'DEBUG_TIMING', True):
             recorder = module.common.TimingRecorder()
@@ -365,8 +347,8 @@ class RendererTiming(unittest.TestCase):
                         test_popularity.response({'uniques': 2})]), \
                     mock.patch.object(module.common.time, 'sleep'):
                 module.rest('t', '/repos/A/B/traffic/views')
-                # The existing empty-remote fixture exercises clone, show-ref,
-                # symbolic-ref and ls-remote without needing a real network.
+                # The empty-remote fixture covers clone, show-ref, symbolic-ref and
+                # ls-remote offline.
                 result = subprocess.CompletedProcess([], 1, b'', b'')
                 empty = subprocess.CompletedProcess([], 0, b'', b'')
                 with mock.patch.object(module.subprocess, 'run',
@@ -378,9 +360,7 @@ class RendererTiming(unittest.TestCase):
             self.assertEqual(recorder.totals[('process', 'git')][0], 4)
 
     def test_popularity_workers_reattribute_into_git_and_traffic_rows(self):
-        """The coordinator's wait lands in the git and traffic rows it covered."""
         module = test_popularity.popularity
-        # The fake clock starts at zero for this one renderer-level test.
         self.clock = 0.0  # pylint: disable=attribute-defined-outside-init
         pages = {
             '/user': test_popularity.response(test_popularity.USER),
@@ -446,7 +426,6 @@ class RendererTiming(unittest.TestCase):
             self.assertEqual(recorder.named, self.clock)
 
     def test_impact_bounded_clone_and_fame_probe_processes_are_counted(self):
-        """The bounded runner and clone launcher each own a real child."""
         module = test_impact_loc.impact_loc
         clone = module.impact_clone
         # Configure the path-loaded donor just as render-impact does.

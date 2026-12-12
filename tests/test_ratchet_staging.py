@@ -1,4 +1,4 @@
-"""Derived upload namespaces and executable suppression of ratchet cascades."""
+"""Upload artifact names and ratchet cascade suppression."""
 import contextlib
 import copy
 import io
@@ -25,13 +25,11 @@ PRODUCERS = {
 
 
 def workflows():
-    """Decode every workflow, including jobs outside today's producer set."""
     return {path.name: yaml.safe_load(path.read_text(encoding="utf-8"))
             for path in WORKFLOWS.glob("*.yml")}
 
 
 def upload_namespace(documents):
-    """Each name has one declaration per run; return all ratchet producers."""
     producers = set()
     for filename, document in documents.items():
         names = {}
@@ -119,8 +117,6 @@ class TestRatchetDataWindow(unittest.TestCase):
 
 
 class TestStagingCallers(unittest.TestCase):
-    """Execute both decoded callers with their external boundaries recorded."""
-
     def _assert_skipped(self, root, result, output):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("changed=false", output)
@@ -140,9 +136,8 @@ class TestStagingCallers(unittest.TestCase):
         boundary = binary / "git"
         boundary.write_text("#!/bin/sh\nexit 97\n", encoding="utf-8")
         boundary.chmod(0o755)
-        # The speed writer is covered through its real CLI in test_speed_ratchet.
-        # Here its process boundary returns a candidate so deleting the skip
-        # stages data, rather than merely failing on an incomplete fixture.
+        # The speed writer is tested in test_speed_ratchet; this stub returns a candidate so
+        # deleting the skip stages data instead of failing on an incomplete fixture.
         boundary = binary / "python3"
         boundary.write_text(
             f"#!{sys.executable}\nimport os, pathlib, sys\n"

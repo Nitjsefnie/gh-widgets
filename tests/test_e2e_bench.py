@@ -52,12 +52,7 @@ def file_bytes(root, subdir):
 
 
 def _number(element, attribute):
-    """One XML attribute as a float, refusing to read a missing one.
-
-    `Element.get` is Optional[str]; a test that read an absent attribute as
-    zero would pass for the wrong reason, which is the defect the counter
-    change is about, applied to the test that pins it.
-    """
+    # An absent attribute must fail, not read as zero.
     raw = element.get(attribute)
     if raw is None:
         raise AssertionError(f"{attribute} is absent from {element.tag}")
@@ -168,15 +163,13 @@ class TestPayloadDispatcher(unittest.TestCase):
         self.assertFalse(connection['pageInfo']['hasNextPage'])
         self.assertEqual({node['author']['__typename'] for node in connection['nodes']}, {'User'})
 
-    # The renderer's profile query, abbreviated but with the selections that
-    # identify it: its own fields, and an organizations connection that pages.
+    # Abbreviated; keeps the selections that identify it: its own fields and a paging organizations connection.
     PROFILE_ORG_QUERY = (
         "query($login: String!, $cursor: String) { user(login: $login) { "
         "login name followers { totalCount } "
         "organizations(first: 100, after: $cursor) { "
         "pageInfo { hasNextPage endCursor } nodes { login } } } }")
-    # What the base release still sends: one query carrying BOTH connections,
-    # so the org branch must not steal it.
+    # The base release still sends one query carrying both connections; the org branch must not steal it.
     COMBINED_PROFILE_QUERY = (
         "query($login: String!) { user(login: $login) { login name "
         "followers { totalCount } organizations(first: 100) { nodes { login } } "
@@ -184,8 +177,7 @@ class TestPayloadDispatcher(unittest.TestCase):
         "totalCount nodes { stargazerCount } } } }")
 
     def test_dispatches_the_profile_org_query_with_its_own_fields(self):
-        # The identity payload models the identity query and carries no
-        # followers; serving it here made render.py exit 2 on 'followers'.
+        # The identity payload has no followers; serving it here made render.py exit 2.
         response = self.graphql(self.PROFILE_ORG_QUERY, {"cursor": None})
         user = response["data"]["user"]
         self.assertIn("followers", user)
@@ -198,8 +190,7 @@ class TestPayloadDispatcher(unittest.TestCase):
                          {"pageInfo": {"hasNextPage": False}, "nodes": []})
 
     def test_dispatches_both_profile_org_pages(self):
-        # A fixture that only ever answers hasNextPage: false cannot tell a
-        # renderer that walks the connection from one that stops at page one.
+        # A fixture that always answers hasNextPage: false cannot tell a paging renderer from one that stops at page one.
         first_page = self.graphql(self.PROFILE_ORG_QUERY, {"cursor": None})
         connection = first_page["data"]["user"]["organizations"]
         self.assertTrue(connection["pageInfo"]["hasNextPage"])
@@ -214,10 +205,8 @@ class TestPayloadDispatcher(unittest.TestCase):
              in second_page["data"]["user"]["organizations"]["nodes"]])
 
     def test_the_org_branch_does_not_steal_identity_or_the_combined_query(self):
-        # Two neighbours the org branch could swallow by accident: the
-        # identity query, which contains organizations too, and the base
-        # release's single combined profile query, which contains BOTH
-        # connections and also selects followers.
+        # Neighbours the org branch could swallow: the identity query (also contains organizations)
+        # and the base release's combined profile query.
         identity = self.graphql("query { user { login databaseId "
                                 "organizations { nodes { login } } } }")
         self.assertIn("databaseId", identity["data"]["user"])
@@ -236,7 +225,7 @@ class TestPayloadDispatcher(unittest.TestCase):
 
 
 class TestCloneSourceMirror(unittest.TestCase):
-    """Use offline mirror paths only when a matching local repo exists."""
+    """Offline mirror paths apply only when a matching local repo exists."""
 
     loc = getattr(render_impact, "_LOC_MODULE")
 
@@ -276,9 +265,7 @@ class TestCloneSourceMirror(unittest.TestCase):
 
 
 class TestHarness(unittest.TestCase):
-    # Every case below drives e2e_bench.py, which measures through
-    # scripts/ci/counter.py; see bench_platform for why that is one
-    # decision in one place rather than a guard per file.
+    # Every case drives e2e_bench.py, which measures through scripts/ci/counter.py; see bench_platform.
     @REQUIRES_BENCH
     @classmethod
     def setUpClass(cls):
@@ -353,9 +340,7 @@ class TestHarness(unittest.TestCase):
         if selfcheck:
             command.append("--selfcheck")
         env = os.environ.copy()
-        # Ambient-proof: under the workflow's unit step the ambient pin is
-        # cpu_time_ratio, which the harness's raw measurements refuse; this
-        # file drives the renderer side, which measures raw.
+        # Ambient-proof: the unit step's ambient pin is cpu_time_ratio, which raw measurements refuse.
         env.pop("GH_WIDGETS_GH_COUNTER_METRIC", None)
         env.pop("GH_WIDGETS_OBSERVE_RENDERER_RATIO", None)
         env["GH_WIDGETS_GH_BENCH_FIXTURE_ROOT"] = str(self.fixture_root)
@@ -379,15 +364,10 @@ class TestHarness(unittest.TestCase):
                             for case in cases.values()))
         self.assertTrue(all(case.find("failure") is None
                             for case in cases.values()))
-        # `time` is a counter, not a duration, so what is pinned is
-        # that it is present and numeric — and that the suite says which
-        # instrument it is. Its magnitude is not a test-harness property.
+        # `time` is a counter, not a duration: pin that it is numeric and names its instrument, not its magnitude.
         self.assertTrue(all(_number(case, "time") > 0
                             for case in cases.values()))
-        # The renderer side measures raw, and invoke() scrubs the ambient
-        # pin, so the suite must name exactly the raw instrument — a ratio
-        # label here would mean the harness measured one thing and reported
-        # another.
+        # invoke() scrubs the ambient pin, so the suite must name the raw instrument, not a ratio label.
         self.assertEqual(suite.get("gh-metric"), e2e_bench.counter.CPU_METRIC)
         self.assertTrue(all(_number(case, "gh-wall") > 0
                             for case in cases.values()))
@@ -398,19 +378,15 @@ class TestHarness(unittest.TestCase):
     @REQUIRES_BENCH
     @REQUIRES_STATEMENT
     def test_statement_pin_measures_the_childs_executed_lines(self):
-        # The gated instrument: with the job's pin in the environment the
-        # dispatch is measure_statement, so `time` is a deterministic count
-        # of the renderer's own executed lines (not a duration) and `wall`
-        # stays the child's own elapsed seconds for the smoke gate.
+        # With the job's pin, `time` is a deterministic count of executed lines, not a duration;
+        # `wall` stays elapsed seconds for the smoke gate.
         self.write_stubs()
         cache_file = self.root / "statement-cache.json"
         shutil.copyfile(self.fixture_root / "caches" / "profile-cache.json",
                         cache_file)
         env = e2e_bench._renderer_environment(  # pylint: disable=protected-access
             self.fixture_root, BENCH_DIR, cache_file, self.root / "statement-out")
-        # The pin is read from the PARENT's environment, exactly as the
-        # workflow's step env carries it; the child env only carries the
-        # fixture wiring.
+        # The pin is read from the parent's environment, as the workflow's step env carries it.
         with mock.patch.dict(os.environ, {
                 "GH_WIDGETS_GH_COUNTER_METRIC": "statement_count"}):
             result = e2e_bench._run_renderer(  # pylint: disable=protected-access
@@ -425,9 +401,7 @@ class TestHarness(unittest.TestCase):
     @REQUIRES_BENCH
     @REQUIRES_STATEMENT
     def test_statement_report_and_log_line_carry_the_count(self):
-        # End to end through main(): the JUnit names the instrument, the
-        # per-case time is the count, and the log line prints it without the
-        # retired ratio observation.
+        # End to end through main(): no retired ratio observation in the log line.
         self.write_stubs()
         report = self.root / "statement.xml"
         output = io.StringIO()
@@ -526,11 +500,7 @@ class TestHarness(unittest.TestCase):
         self.assertIn("exited with code 7", impact_failure.text or "")
 
     def test_missing_renderer_fails_on_the_head_side(self):
-        """A shipped renderer that is not in the head checkout is a failure.
-
-        A skip is dropped from the comparator's intersection, which would let
-        the speed gate go on measuring one fewer program and report a pass.
-        """
+        # A skip would drop out of the comparator's intersection, so the gate would pass on one fewer program.
         self.write_stubs()
         old_checkout = self.root / "old-checkout"
         old_checkout.mkdir()
@@ -555,29 +525,18 @@ class TestHarness(unittest.TestCase):
             self.assertIn("missing from the head checkout", failure.text or "")
         # The one renderer that IS present still ran and passed.
         self.assertIsNone(cases["bench.render"].find("failure"))
-        # ...and the reason reaches the step log, not only the uploaded XML:
-        # a red step whose detail lives in an artifact is a step nobody can
-        # act on without downloading the artifact first.
+        # The reason must reach the step log, not only the uploaded XML.
         self.assertIn("render-impact.py is missing from the head checkout",
                       result.stderr)
-        # The status line carries the counter and the instrument that
-        # measured it. The number is not seconds, so printing it with a
-        # seconds suffix is the exact confusion to avoid.
+        # The number is a counter, not seconds, so it carries no seconds suffix.
         self.assertIn("bench.render-impact (head round 1): 0.000 unmeasured "
                       "failed", result.stdout)
 
     def test_missing_renderer_is_still_skipped_on_the_base_side(self):
-        """The asymmetry is deliberate, and this is what pins it.
-
-        The speed job in tests.yml runs HEAD's harness against the committed
-        baseline too, so a
-        renderer added after that release has no base script — a
-        new-since-baseline workload, not a missing one. Failing here too
-        would redden the gate on every commit that adds a renderer.
-        """
+        # Deliberately not a failure: the speed job runs HEAD's harness against the committed
+        # baseline, where a renderer added since has no base script.
         self.write_stubs()
-        # The class root is shared, so the checkout name has to differ from
-        # the head-side test's.
+        # The class root is shared, so the name must differ from the head-side test's.
         old_checkout = self.root / "old-checkout-base-side"
         old_checkout.mkdir()
         (old_checkout / "src").mkdir()

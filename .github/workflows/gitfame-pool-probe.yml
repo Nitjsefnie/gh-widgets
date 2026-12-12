@@ -1,24 +1,11 @@
 name: gitfame-pool-probe
 
-# Does git-fame's blame pool actually keep the CPUs busy on the ONE repository
-# that dominates a --resync?
-#
-# Attribution of a full resync put 60% of the whole blame phase in a single
-# repo (Nitjsefnie-OSC/codex, 1.65M loc, 258s of 428s, against 33s for the
-# next-slowest repo). Both builds'
-# `imap_bounded` yields results in INPUT order with at most min(2*jobs,
-# jobs+4) calls outstanding, and a completed-but-unyielded result still
-# occupies the window -- so a single slow file can stop submission entirely
-# while the pool drains. Whether that costs anything depends on the file size
-# distribution of the real repo, which is a fact about the repo, not something
-# to reason about from the code.
-#
-# CPU-seconds divided by wall-seconds is the answer, and it needs no new
-# instrumentation: at ~nproc the pool is saturated and scheduling has no
-# headroom to win; well below it, the pool is starving and the ordering/
-# windowing is worth fixing.
-#
-# Measurement-only: clones one public repo, writes nothing anywhere.
+# Does git-fame's blame pool keep the CPUs busy on the one repo that dominates a --resync?
+# That repo (Nitjsefnie-OSC/codex, 1.65M loc) took 258s of the 428s blame phase; the next-slowest took 33s.
+# Both builds' `imap_bounded` yields in input order with at most min(2*jobs, jobs+4) calls outstanding,
+# so one slow file can stall submission; the cost depends on the repo's file-size distribution.
+# CPU-seconds over wall-seconds: near nproc the pool is saturated, well below it the windowing is worth fixing.
+# Measurement-only: clones one public repo, writes nothing.
 
 on:
   workflow_dispatch:
@@ -42,11 +29,8 @@ permissions:
   contents: read
 
 concurrency:
-  # These dispatch-only measurements run on separate hosted VMs. This group
-  # protects measurement retention, not machine contention.
-  # cancel-in-progress: false preserves in-flight measurements; queue: max
-  # prevents a dispatch from being silently dropped (the default replaces
-  # older pending runs).
+  # Runs use separate VMs, so the group protects measurement retention, not machine contention.
+  # queue: max stops a dispatch being dropped (the default replaces older pending runs).
   group: gitfame-pool-probe-${{ github.ref }}
   cancel-in-progress: false
   queue: max

@@ -1,21 +1,4 @@
-"""release.yml's gates, run as the shell they ship as.
-
-    python3 -m unittest discover -v
-
-Both bugs these cover were invisible to a green run: the wait step
-accepted a subset of the gates it was supposed to require, and the tag
-guard never looked at the tag. The only way to hold either one is to
-execute the `run:` block itself, against a stubbed `gh`.
-
-Its own module rather than classes inside `test_ci_workflows.py`, which
-owns the cross-workflow invariants; the split is mechanical — same cases,
-same names, same assertions. Twenty-six is a lot of cases, and it is
-that many because every guard branch needs an entry that only that
-branch refuses: a table-driven merge would put two different assertions
-in one case and say less.
-
-Stdlib unittest, matching the rest of this repo's suite.
-"""
+"""release.yml's gates, run as the shell they ship as, against a stubbed `gh`."""
 # Issue #79's cases took this module past pylint's 1000-line ceiling. The
 # checks they buy are the ones that need the `gh` stub below to exist, and
 # the stub cannot be shared with another module without inventing the
@@ -32,16 +15,11 @@ from pathlib import Path
 from tests import _ghw_temp
 
 
-# Deliberately duplicated from test_ci_workflows.py rather than imported.
-# This repo has no shared-helper convention between its test modules, and
-# adding one for two constants would be a larger change than the split.
+# Duplicated from test_ci_workflows.py: this repo has no shared-helper convention between test modules.
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 
 
-# The release job only ever runs on ubuntu runners in production, so the
-# block-text assertions in TestReleaseWorkflowGates and
-# TestReleaseWorkflowTagGuards carry the Windows half of the contract.
 requires_bash = unittest.skipIf(
     sys.platform == "win32",
     "runs bash, which resolves to WSL bash.exe without an installed "
@@ -57,14 +35,7 @@ requires_bash = unittest.skipIf(
 
 
 class _ReleaseWorkflowFixture(unittest.TestCase):
-    """The world both release-workflow classes run against: the constants,
-    including the `gh` stub, the runner, and the fixture helpers.
-
-    A TestCase so `addCleanup` and `fail` are really there — the helpers
-    below use both, and a plain mixin would leave pyright unable to type
-    `_execute` and pylint unable to see them. It carries no `test_` method,
-    so unittest collects nothing from it.
-    """
+    """Constants, the `gh` stub and helpers; a TestCase so pyright and pylint see `addCleanup`."""
 
     REPO = "Nitjsefnie/gh-widgets"
     SHA = "9c1f2d3e4a5b6c7d8e9f0a1b2c3d4e5f60718293a"
@@ -74,11 +45,8 @@ class _ReleaseWorkflowFixture(unittest.TestCase):
                 "plan", "test", "report", "aggregate", "gitleaks",
                 "size-baseline"]
 
-    # The whole manifest, matrix legs and all, as the check-runs API
-    # reports it: "status<TAB>conclusion<TAB>name". Most jobs report their
-    # bare name; `analyze` and `test` have matrix names, while `gitleaks`
-    # reports its job name. The "name (" form is load-bearing for the matrix
-    # cases here.
+    # The manifest as the check-runs API reports it; `analyze` and `test`
+    # carry matrix names, and the "name (" form is load-bearing for the matrix cases.
     ALL_GREEN = [
         ("completed", "success", "lint"),
         ("completed", "success", "pyright"),
@@ -99,7 +67,7 @@ class _ReleaseWorkflowFixture(unittest.TestCase):
     ]
 
     # A stand-in for `gh` whose whole world is the files beside it in the
-    # directory the step runs in, so one stub serves every case:
+    # step's working directory:
     #
     #   check-runs           JSON the workflow's own --jq program is run over
     #   polls-remaining      how many more polls still answer from check-runs
@@ -111,21 +79,17 @@ class _ReleaseWorkflowFixture(unittest.TestCase):
     #   release-exists       its presence means a release is already published
     #   create.log           each `gh release create` invocation, verbatim
     #
-    # Handing the --jq program to a real jq rather than pre-filtering the
-    # fixture is deliberate: what the workflow ships has to decide what the
-    # stub answers, not this file's guess at it.
+    # The workflow's own --jq program runs under a real jq, so what ships
+    # decides the answer, not this file's guess at it.
     #
-    # The stub FAILS on anything it does not model, flags included: an
-    # unknown invocation falls through to a non-zero exit, the check-runs
-    # read without --paginate is refused (a dropped --paginate would
-    # silently truncate to one page of 30), and the commits read without
-    # `--jq .sha` is refused.
+    # An unmodelled invocation exits non-zero: a check-runs read without
+    # --paginate (it would silently truncate to one page of 30) and a commits
+    # read without `--jq .sha` are refused.
     #
-    # It also models the one behaviour #35 is about — `gh release create`
-    # reuses a tag that already exists and never moves it to --target.
+    # `gh release create` reuses a tag that already exists and never moves it
+    # to --target (#35).
     #
-    # The "no such tag" answer is a 422, not a 404, and the message is
-    # the real one, read off the live API:
+    # "No such tag" is a 422, not a 404, read off the live API:
     #
     #   $ gh api "repos/Nitjsefnie/gh-widgets/commits/v99.99.99"
     #   gh: No commit found for SHA: v99.99.99 (HTTP 422)
@@ -257,7 +221,6 @@ exit 1
 
     @staticmethod
     def _job_block(text, job):
-        """The lines of one `jobs:` entry, up to the next sibling job."""
         lines = text.splitlines()
         start = next(index for index, line in enumerate(lines)
                      if line.rstrip() == f"  {job}:")
@@ -270,29 +233,13 @@ exit 1
 
     @classmethod
     def _own_check_name(cls):
-        """The check-run name GitHub gives this workflow's own job.
-
-        Read out of the workflow rather than written here, so a rename of the
-        job follows the tests instead of silently leaving them asserting a
-        name nothing reports. The check-runs API reports a job's own
-        `name:` when it has one and its job id when it does not — verified
-        live against this repository, where `analyze` arrives as
-        `analyze (python)`, and the jobs with
-        no override as themselves. There is no `workflow / job` form; the
-        fixture that used to use one was wrong about the API, not the code
-        under test.
-
-        The job is found by the step that runs inside it rather than by being
-        the only one, so a second job added here is a detail rather than
-        thirty-odd unrelated failures. The two shapes that would break an
-        exact match — a `name:` override and a matrix `strategy:` — are
-        refused rather than passed over, because every caller that matches on
-        this name needs it to be exact.
-        """
+        # The check-runs API reports a job's own `name:` when it has one and
+        # its job id otherwise (`analyze (python)`, `lint`); there is no
+        # `workflow / job` form. Read from the workflow so a job rename
+        # follows the tests.
         text = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
         step = "      - name: Wait for the other gates on this commit"
-        # Actions job ids: a letter or underscore, then letters, digits,
-        # underscores and dashes.
+        # The job is found by the step inside it, so a second job added here is no mass failure.
         owners = [job for job in re.findall(
             r"(?m)^  ([A-Za-z_][A-Za-z0-9_-]*):$",
             text.split("\njobs:\n", 1)[-1])
@@ -303,6 +250,7 @@ exit 1
                 f"({owners}); its own check run is not a single name")
         job = owners[0]
         job_block = "\n".join(cls._job_block(text, job))
+        # A name override or a matrix would break the exact match callers need, so both are refused.
         override = re.search(r"(?m)^ {4}name:\s*(\S.*)$", job_block)
         if override:
             raise AssertionError(
@@ -330,9 +278,7 @@ exit 1
             "GH_WIDGETS_TAG": self.TAG,
             "GH_WIDGETS_WAIVE": "",
             "GITHUB_STEP_SUMMARY": str(self.root / "summary.md"),
-            # What the workflow's `${{ github.job }}` renders to, read out
-            # of the workflow rather than typed here — see where
-            # GH_WIDGETS_SELF is pinned, in the gates class.
+            # What the workflow's `${{ github.job }}` renders to.
             "GH_WIDGETS_SELF": self._own_check_name(),
         })
         env.update(overrides)
@@ -340,8 +286,6 @@ exit 1
 
     @classmethod
     def _run_block(cls, step_name, workflow=None):
-        """The `run:` body of one release.yml step, with the workflow's own
-        expressions substituted, since bash cannot parse `${{ }}`."""
         lines = ((workflow or (WORKFLOWS / "release.yml")).read_text(
             encoding="utf-8").splitlines())
         start = lines.index(f"      - name: {step_name}")
@@ -358,14 +302,12 @@ exit 1
             else:
                 break
         block = "\n".join(body) + "\n"
+        # bash cannot parse `${{ }}`.
         return block.replace("${{ github.repository }}", cls.REPO)
 
     def _execute(self, step_name, **overrides):
-        # A wait step whose loop does not terminate is 45 minutes of CI
-        # and, here, an apparently hung suite. Fail it loudly instead —
-        # and suppress the chained TimeoutExpired, whose argv is the whole
-        # workflow block and would bury the one line that says what went
-        # wrong.
+        # A wait loop that never ends is 45 minutes of CI: fail loudly, and
+        # suppress the chained TimeoutExpired, whose argv is the whole block.
         # A tick must not skip poll 1 (#237).
         clock = self.root / "clock-tick.sh"
         clock.write_text(
@@ -412,18 +354,12 @@ exit 1
         log = self.root / "create.log"
         return log.read_text(encoding="utf-8") if log.exists() else None
 
-    # Long enough that a step which should never wait does not, short
-    # enough that a step which should give up does.
+    # Long enough that a step which should not wait does not, short enough that one which should give up does.
     NO_WAIT = {"POLL_INTERVAL_SECONDS": "1", "WAIT_DEADLINE_SECONDS": "3"}
 
 
 class TestReleaseWorkflowGates(_ReleaseWorkflowFixture):
-    """
-Issue #34 — the wait step must not release on a subset of the gates.
-
-Every case runs the shipped `run:` block against a stubbed `gh`; the
-    ones that only read the workflow as text run on every OS.
-    """
+    """Issue #34 — the wait step must not release on a subset of the gates."""
     # pylint: disable=too-many-public-methods
 
     def _comment_share_tip(self, stacked=False):
@@ -611,8 +547,6 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
         self.assertIn("Unknown first parent", done.stderr)
         self.assertNotIn("Timed out", done.stderr)
 
-    # --- #34: the manifest wait -----------------------------------------
-
     @requires_bash
     @unittest.skipUnless(shutil.which("jq"),
                          "the gh stub runs the workflow's own --jq program, "
@@ -652,18 +586,15 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
     @requires_bash
     @unittest.skipUnless(shutil.which("jq"), "see above")
     def test_a_decorated_check_run_name_still_matches_its_entry(self):
-        # The manifest says `test`; the check runs say
-        # `test (ubuntu-latest, 3.14, 1/1)`. Matching has to bridge that,
-        # and codeql renames its job to `analyze (python)` the same way.
-        # A job that reports its bare id must match too.
+        # The manifest says `test`, the check runs `test (ubuntu-latest, 3.14, 1/1)`;
+        # codeql's `analyze (python)` is the same shape, and a bare job id must match too.
         for entry, name in (("test", "test (ubuntu-latest, 3.14, 1/1)"),
                             ("test", "test"),
                             ("analyze", "analyze (python)"),
                             ("analyze", "analyze")):
             with self.subTest(entry=entry, check_run=name):
                 self.setUp()
-                # Collapse every leg of this entry down to the one name
-                # under test, so what differs is only that name.
+                # One leg per entry, so only the name under test differs.
                 runs, replaced = [], False
                 for run in self.ALL_GREEN:
                     if run[2].split(" ", maxsplit=1)[0] != entry:
@@ -681,9 +612,7 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
     @requires_bash
     @unittest.skipUnless(shutil.which("jq"), "see above")
     def test_a_gate_that_never_reported_stops_the_release(self):
-        # The regression for #34: five green gates and one that has not
-        # registered is not six green gates. The old poll saw only the
-        # five and released.
+        # Five green gates and one that never registered must not release (#34).
         self._write_runs(self._without("speed"))
         done = self._execute("Wait for the other gates on this commit",
                              **self.NO_WAIT)
@@ -711,11 +640,10 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
     @requires_bash
     @unittest.skipUnless(shutil.which("jq"), "see above")
     def test_a_failed_or_cancelled_gate_stops_the_release(self):
-        # Every one of these is a COMPLETED run with a conclusion outside
-        # the acceptance set. An in-flight run has no conclusion at all
-        # and must be waited for instead, which is its own case below.
-        # A required gate and an incidental check are refused by different
-        # code and say so differently, so both are driven.
+        # Each is a COMPLETED run with a conclusion outside the acceptance set;
+        # an in-flight run has none and is waited for (a separate case below).
+        # A required gate and an incidental check are refused by different code
+        # with different messages, so both are driven.
         for conclusion in ("failure", "cancelled", "timed_out",
                            "action_required", "startup_failure"):
             for check_run, message in (
@@ -738,9 +666,8 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
     @requires_bash
     @unittest.skipUnless(shutil.which("jq"), "see above")
     def test_a_required_gate_must_reach_success_and_an_incidental_check_may_not(self):
-        # `skipped` on a required gate means the gate did not run, which is
-        # issue #34's own hole one level down. The wider set is kept for
-        # checks the manifest does not name, so nothing else changes.
+        # `skipped` on a required gate means it did not run (#34's hole one
+        # level down); the wider set stays for checks the manifest does not name.
         for check_run, conclusion, expected in (
                 ("speed", "success", 0),
                 ("speed", "skipped", 1),
@@ -766,13 +693,10 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
     @requires_bash
     @unittest.skipUnless(shutil.which("jq"), "see above")
     def test_a_waived_gate_is_not_judged_at_all(self):
-        # "Removed from the required set" has to mean removed, or the
-        # escape hatch is no escape hatch: waiving a broken gate would
-        # still refuse. It also has to mean removed from the PENDING count,
-        # or a waived gate that is slow or stuck holds the release for the
-        # full deadline and then fails it — one screen under a log line
-        # saying the opposite. A completed conclusion and a running one are
-        # the same property reached by different code, so both are driven.
+        # A waived gate leaves the required set, or waiving a broken one would
+        # still refuse, and the PENDING count, or a slow one would hold the
+        # release to the full deadline and fail it. Completed and running
+        # statuses reach this by different code, so both are driven.
         for status, conclusion in (("completed", "failure"),
                                    ("completed", "skipped"),
                                    ("completed", "cancelled"),
@@ -795,15 +719,10 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
     @requires_bash
     @unittest.skipUnless(shutil.which("jq"), "see above")
     def test_a_red_matrix_leg_refuses_and_every_red_leg_is_named(self):
-        # `test` is six legs and the manifest entry is one name, so
-        # "every leg has to land" is a claim about six checks rather than
-        # one. Judging only the first leg leaves the other cases green,
-        # which is what the naming fixtures above would not catch: they
-        # deliberately collapse an entry to a single name.
-        #
-        # Two red legs, not one, so a scan that reads only the first bad
-        # leg is caught too — and it should be: an operator looking at a
-        # six-leg matrix needs to know which of them to look at.
+        # `test` is six legs under one manifest entry, and the naming fixtures
+        # above collapse an entry to one name, so only this case catches a
+        # gate that judges the first leg alone. Two red legs, so a scan that
+        # names only the first bad one is caught too.
         red = ("test (ubuntu-latest, 3.14, 1/1)", "test (windows-latest, 3.15, 1/1)")
         runs = [("completed", "failure", name) for name in red] + [
             (status, conclusion, name)
@@ -815,21 +734,16 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         for name in red:
             self.assertIn(name, done.stderr)
-        # A green leg is never named as a problem.
         self.assertNotIn("test (macos-latest, 3.14, 1/1)", done.stderr)
 
     @requires_bash
     @unittest.skipUnless(shutil.which("jq"), "see above")
     def test_a_gate_that_has_not_started_is_waited_for_not_refused(self):
-        # queued/waiting/pending/requested carry no conclusion at all.
-        # Reading that empty conclusion as a failure would turn every
-        # ordinary wait into a red release — which is precisely what
-        # mutating either `$1 == "completed"` guard to
-        # `$1 != "in_progress"` would do.
-        #
-        # Both a REQUIRED gate and an INCIDENTAL check are driven, because
-        # after the success-only tightening they are judged by different
-        # code and only the incidental one goes through the bad-scan.
+        # queued/waiting/pending/requested carry no conclusion; reading that as
+        # a failure would turn every wait into a red release, as mutating
+        # either `$1 == "completed"` guard to `$1 != "in_progress"` would.
+        # A REQUIRED gate and an INCIDENTAL check are judged by different code
+        # (only the incidental one goes through the bad-scan), so both are driven.
         for status in ("queued", "waiting", "pending", "requested",
                        "waiting_for_deployment"):
             for queued, runs in (
@@ -855,9 +769,7 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
     @requires_bash
     @unittest.skipUnless(shutil.which("jq"), "see above")
     def test_this_jobs_own_check_run_is_never_waited_on(self):
-        # Excluded by the workflow's own exclusion, matched against the name
-        # GitHub really reports for this job — which `_own_check_name` reads
-        # out of the workflow rather than this file guessing it.
+        # Matched against the name GitHub reports for this job, which `_own_check_name` reads.
         own = self._own_check_name()
         self._write_runs([("in_progress", "", own)] + self.ALL_GREEN)
         done = self._execute("Wait for the other gates on this commit",
@@ -869,17 +781,13 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
     @requires_bash
     @unittest.skipUnless(shutil.which("jq"), "see above")
     def test_a_check_sharing_this_jobs_name_prefix_is_not_excluded(self):
-        # Issue #79, and the regression for it: the exclusion used to be
-        # `startswith("release")`, so a gate named `release-notes-lint` left
-        # the evidence entirely — the release waited on nothing, saw nothing
-        # wrong, and shipped. Only this job's own check run may be excluded,
-        # and it is matched exactly. Both directions are driven: a red one is
-        # refused, and a running one is waited for rather than ignored.
+        # Issue #79: the exclusion was `startswith("release")`, so a gate named
+        # `release-notes-lint` left the evidence and the release shipped past
+        # it. Only this job's own check run is excluded, matched exactly; a
+        # red one is refused and a running one waited for.
         own = self._own_check_name()
-        # The bare prefix, the decorated one, and the matrix form of the job's
-        # OWN name — that last is the shape a wrong fix reaches for when it
-        # tries to be future-proof, and it is the same dropped-gate bug one
-        # delimiter down. This job is not a matrix and its name is exact.
+        # Bare prefix, decorated form, and the matrix form of the job's own
+        # name (this job is not a matrix): the same dropped-gate bug one delimiter down.
         for other in (f"{own}-notes-lint", f"{own}-notes-lint (lint)",
                       f"{own} (waived)"):
             with self.subTest(check_run=other):
@@ -935,8 +843,6 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
                     self.assertNotIn(f"WAIVED: {name}", out)
                     self.assertIn(f"never reported a check run: {name}",
                                   done.stderr)
-                # The required set is the manifest minus exactly the names
-                # in the input — a name outside it waives nothing.
                 requested = [word.strip() for word in waive.split(",")]
                 required_line = next(
                     line for line in done.stdout.splitlines()
@@ -969,8 +875,7 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
     @requires_bash
     @unittest.skipUnless(shutil.which("jq"), "see above")
     def test_a_prefix_collision_does_not_satisfy_a_manifest_entry(self):
-        # `lint` must not be satisfied by a `lint-docs` check, which is
-        # the same bug as the missing gate one delimiter down.
+        # `lint` must not be satisfied by `lint-docs`: the missing-gate bug one delimiter down.
         self._write_runs(
             [("completed", "success", "lint-docs")]
             + self._without("lint"))
@@ -980,14 +885,9 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         self.assertIn("never reported a check run: lint", done.stderr)
 
-    # --- text assertions, so they run on every OS ------------------------
-
     def test_the_repository_slug_is_the_real_remote(self):
-        # Pinned as a literal, because nothing else in this suite can see a
-        # remote: a nonexistent org in this string is completely inert (the
-        # stub matches `repos/*/commits/*`), so drifting back to one would
-        # be caught by nothing but a reader. `git remote -v` reports the
-        # same slug, and it is the one string here someone would copy.
+        # A nonexistent org in this string would be inert (the stub matches
+        # `repos/*/commits/*`), so only this literal catches a drift back to one.
         self.assertEqual(self.REPO, "Nitjsefnie/gh-widgets")
 
     def test_waive_is_a_dispatch_input_a_push_cannot_set(self):
@@ -1010,11 +910,9 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
                              re.MULTILINE)
         self.assertEqual([name for name, _, _ in entries], self.MANIFEST)
 
-        # The workflows deliberately NOT in the manifest: the ones a
-        # VERSION push does not schedule, the tighten-only comment-share push,
-        # and this one, which cannot wait
-        # on itself. Hoisted so the completeness check below and the
-        # per-file checks agree on one literal rather than two copies.
+        # Deliberately NOT in the manifest: the workflows a VERSION push does
+        # not schedule, the tighten-only comment-share push, and this one,
+        # which cannot wait on itself.
         excluded = {"claim.yml", "pr-gate.yml", "codeql.yml",
                     "targeted-blame-audit.yml", "gitfame-pool-probe.yml",
                     "gitfame-resync-memory.yml", "release.yml",
@@ -1027,19 +925,15 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
                     encoding="utf-8")
                 self.assertIn(f"\n  {job}:\n", text_wf,
                               f"{workflow_file} has no job {job}")
-                # A job that renames itself reports its check runs under
-                # the new name, so the manifest entry has to be a prefix of
-                # that — otherwise the gate is never seen and the release
-                # waits out the deadline.
+                # A renamed job reports under the new name, so the manifest
+                # entry must be a prefix of it or the release waits out the deadline.
                 job_block = self._job_block(text_wf, job)
-                # The job's OWN `name:` key, at four spaces — a step's
-                # `- name:` and an artifact's `name:` are both deeper.
+                # The job's own `name:` key, at four spaces; a step's and an artifact's are deeper.
                 override = next((match.group(1) for line in job_block
                                  if (match := re.match(r"^ {4}name:\s*(\S.*)$",
                                                        line))), None)
                 if override:
-                    # `${{ matrix.x }}` renders to a value, so the part
-                    # before the first expression is what must match.
+                    # `${{ matrix.x }}` renders to a value, so the part before it must match.
                     rendered = override.split("${{")[0].strip()
                     self.assertTrue(
                         rendered == name or rendered.startswith(f"{name} ("),
@@ -1049,11 +943,8 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
                 push = self._push_block(text_wf)
                 self.assertRegex(text_wf, r"(?m)^  push:\s*$",
                                  f"{workflow_file} has no push trigger")
-                # A paths-ignore list that does not mention VERSION is what
-                # makes this workflow fire on a VERSION push. An allow-list
-                # would need VERSION named before it could be a manifest
-                # entry at all. An unfiltered push always fires, even when
-                # its block is empty; either form must have no allow-list.
+                # A paths-ignore that omits VERSION makes the workflow fire on a
+                # VERSION push, and so does an unfiltered push; neither may have an allow-list.
                 self.assertNotIn("paths:", "\n".join(push))
                 self.assertNotIn("VERSION", "\n".join(push))
 
@@ -1066,12 +957,8 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
                                  f"{workflow_file} gained a push trigger")
                 self.assertEqual(self._pull_request_block(text_wf), [],
                                  f"{workflow_file} gained a pull_request trigger")
-        # COMPLETENESS. Every workflow in the directory is either a manifest
-        # entry or a named exclusion — nothing else. Without this, a new
-        # push-triggered gate is invisible to the manifest AND to this
-        # test, which is issue #34's own failure mode re-entering through
-        # the fix's own control. A new workflow is not a new release gate
-        # by default, but it must be a decision rather than an oversight.
+        # Every workflow is a manifest entry or a named exclusion, so a new
+        # push-triggered gate cannot be invisible to both (#34's failure mode).
         self.assertEqual(
             {path.name for path in WORKFLOWS.glob("*.yml")},
             {workflow_file for _, workflow_file, _ in entries} | excluded,
@@ -1080,18 +967,15 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
             "deliberately")
 
     def test_the_shipped_wait_budget_is_the_documented_one(self):
-        # Every executing test overrides both, so nothing else pins what
-        # production actually waits. A 5-minute deadline fails every real
-        # release the moment `speed` is slow, and no local run would say so.
+        # Every executing test overrides both, so nothing else pins production's
+        # wait; a 5-minute deadline would fail every real release when `speed` is slow.
         block = self._run_block("Wait for the other gates on this commit")
         self.assertIn(": \"${POLL_INTERVAL_SECONDS:=20}\"", block)
         self.assertIn(": \"${WAIT_DEADLINE_SECONDS:=$(( 45 * 60 ))}\"", block)
 
     def test_no_dispatch_input_is_inlined_into_a_run_block(self):
-        # `${{ inputs.waive }}` inside a run: is a script-injection vector:
-        # the input is attacker-supplied on any dispatch, and the shell
-        # would splice it into the script. Every input reaches the shell
-        # through `env:` instead.
+        # `${{ inputs.waive }}` inside a run: is a script-injection vector
+        # (dispatch inputs are attacker-supplied); inputs reach the shell through `env:`.
         for step in ("Refuse to re-release an existing tag",
                      "Wait for the other gates on this commit",
                      "Create the release"):
@@ -1099,10 +983,8 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
                 self.assertNotIn("inputs.", self._run_block(step))
 
     def test_the_self_exclusion_names_the_job_instead_of_a_prefix(self):
-        # Issue #79's actual fix, as text: the excluded name is this job's
-        # own, taken from the workflow context, so there is no second
-        # literal anywhere to drift and no other gate can be dropped by
-        # sharing a prefix with it.
+        # Issue #79's fix as text: the excluded name comes from the workflow
+        # context, so no second literal can drift and no gate sharing a prefix is dropped.
         text = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
         own = self._own_check_name()
         block = self._run_block("Wait for the other gates on this commit")
@@ -1110,17 +992,14 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
         self.assertIn("GH_WIDGETS_SELF: ${{ github.job }}", text)
         self.assertIn('-v self="$GH_WIDGETS_SELF"', block)
         self.assertNotIn(f'self="{own}"', block)
-        # A second exclusion is the shape a drifted copy takes, and a
-        # hard-coded literal left alongside the real one would satisfy every
-        # other assertion here while pinning the name all over again.
+        # A hard-coded literal beside the real one would satisfy every other
+        # assertion while pinning the name again.
         self.assertNotIn("select(", block)
-        # `startswith("release")` was the bug, not the general shape of the
-        # word, so it is spelled out rather than derived from `own`.
+        # Spelled out, not derived from `own`: `startswith("release")` was the bug.
         self.assertNotIn("startswith", block)
 
     @staticmethod
     def _push_block(text):
-        """The lines under `on: push:` — empty when there is no push."""
         lines = text.splitlines()
         start = next(index for index, line in enumerate(lines)
                      if line.startswith("on:"))
@@ -1140,7 +1019,6 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
 
     @staticmethod
     def _pull_request_block(text):
-        """The lines under `on: pull_request:` — empty when absent."""
         lines = text.splitlines()
         start = next(index for index, line in enumerate(lines)
                      if line.startswith("on:"))
@@ -1160,14 +1038,7 @@ Every case runs the shipped `run:` block against a stubbed `gh`; the
 
 
 class TestReleaseWorkflowTagGuards(_ReleaseWorkflowFixture):
-    """
-Issue #35 — a tag that already exists must never be published over.
-
-The guard step, the re-check immediately before the create, and the
-read after it, each driven against a stubbed `gh`.
-    """
-
-    # --- #35: the tag guard ---------------------------------------------
+    """Issue #35 — a tag that already exists must never be published over."""
 
     @requires_bash
     def test_a_free_tag_passes(self):
@@ -1205,7 +1076,6 @@ read after it, each driven against a stubbed `gh`.
 
     @requires_bash
     def test_publish_refuses_a_tag_that_moved_while_it_waited(self):
-        # The guard step passed an hour ago; the tag is elsewhere now.
         (self.root / "tag-sha").write_text(self.OTHER_SHA + "\n",
                                            encoding="utf-8")
         done = self._execute("Create the release")
@@ -1228,8 +1098,7 @@ read after it, each driven against a stubbed `gh`.
 
     @requires_bash
     def test_publish_fails_loudly_when_the_tag_resolved_elsewhere(self):
-        # The race the post-create assertion exists to catch: gh ignored
-        # --target because the tag was already there.
+        # The race the post-create assertion catches: gh ignored --target because the tag already existed.
         (self.root / "tag-wrong").write_text(self.OTHER_SHA + "\n",
                                              encoding="utf-8")
         done = self._execute("Create the release")
@@ -1240,9 +1109,8 @@ read after it, each driven against a stubbed `gh`.
 
     @requires_bash
     def test_the_guard_refuses_when_it_cannot_ask_about_the_tag(self):
-        # A stale tag IS on the remote, and the API is failing. Reading
-        # that as "the tag is free" is issue #35 live on any day gh has a
-        # bad one, so the guard has to refuse rather than guess.
+        # A stale tag is on the remote and the API is failing; reading that
+        # as "free" is #35 live, so the guard must refuse rather than guess.
         (self.root / "tag-sha").write_text(self.OTHER_SHA + "\n",
                                            encoding="utf-8")
         (self.root / "resolve-error").write_text(
@@ -1257,10 +1125,8 @@ read after it, each driven against a stubbed `gh`.
 
     @requires_bash
     def test_publish_refuses_when_the_tag_read_fails_outright(self):
-        # "Could not ask" is not "asked, and it is wrong". The pre-create
-        # read succeeds, the release is cut correctly, and only the
-        # re-read fails — so this run has no evidence the release is bad
-        # and must not tell anyone to delete it.
+        # Only the re-read fails, so this run has no evidence the release is
+        # bad and must not tell anyone to delete it.
         self._write_runs([], **{"resolve-error": "gh: HTTP 500 (oops)\n",
                                 "resolve-error-after": "1\n"})
         done = self._execute("Create the release")
@@ -1269,19 +1135,15 @@ read after it, each driven against a stubbed `gh`.
         self.assertIn("Could not re-resolve", done.stderr)
         self.assertNotIn("delete it by hand", done.stderr)
         self.assertNotIn("wrong commit", done.stderr)
-        # ...and the release it just cut really is at this SHA.
         self.assertIsNotNone(self._created(), "the release was never cut")
         self.assertIn(f"--target {self.SHA}", self._created() or "")
         self.assertEqual((self.root / "tag-sha").read_text(encoding="utf-8"),
                          self.SHA + "\n")
 
-    # --- text assertion, so it runs on every OS ---
-
     def test_tag_guards_are_identical_in_both_steps(self):
-        # The publish step repeats the guard verbatim, and a drifted copy
-        # of a guard is worse than no second copy. The two steps' refusal
-        # MESSAGES differ on purpose — one is a stale version, the other a
-        # race — so the comparison stops at the `if` they share.
+        # The publish step repeats the guard verbatim, and a drifted copy is
+        # worse than none; the refusal messages differ on purpose, so the
+        # comparison stops at the shared `if`.
         def guard(step_name):
             lines = self._run_block(step_name).splitlines()
             start = next(index for index, line in enumerate(lines)

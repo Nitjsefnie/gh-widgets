@@ -1,19 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for render-impact.py's durability fallback.
-
-    python3 -m unittest discover -v
-
-Separate from test_impact.py because that module is about the blame pass and
-its external git-fame dependency; this is about what a run prints when the
-network fails and the cache carries the run.
-
-No network and no git: the acquisitions are stubbed, so the fallback path is
-exercised without either. `fetch_all` itself is stubbed for the cases that
-only care about the fallback, but the cases that care WHICH acquisition failed
-run it for real, one inner acquisition broken at a time — a fallback line that
-names `fetch_all` for all five of them is exactly issue #55's defect, moved
-into this renderer.
-"""
+"""Tests for render-impact.py's durability fallback."""
 import contextlib
 import importlib.util
 import io
@@ -34,9 +20,8 @@ render_impact = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(render_impact)
 
 
-# Each inner acquisition of fetch_all, and where the callable it calls lives.
-# `fetch_identity` is the one fetch_all reaches through `common`, the other
-# four are its own module globals — so the patch target differs per phase.
+# `fetch_identity` is reached through `common`, the rest are module globals, so
+# the patch target differs per phase.
 INNER_ACQUISITIONS = {
     "fetch_identity": "common",
     "fetch_pull_requests": "module",
@@ -50,9 +35,7 @@ EMPTY_PAGE = {"pageInfo": {"hasNextPage": False, "endCursor": None}}
 
 
 def fake_gql(token, query, variables=None, **kwargs):
-    """Just enough of the API for fetch_all to reach its fifth acquisition:
-    identity, then one empty page each of PRs and issues. With no external
-    repos there is nothing to blame, so the run never reaches git."""
+    # With no external repos there is nothing to blame, so the run never reaches git.
     if "organizations" in query:
         return {"user": {"login": "me", "databaseId": 1,
                          "organizations": {**EMPTY_PAGE, "nodes": []}}}
@@ -61,15 +44,14 @@ def fake_gql(token, query, variables=None, **kwargs):
     return {"user": {"issues": {**EMPTY_PAGE, "nodes": []}}}
 
 
-# A PR node missing the fields `is_external` indexes, so fetch_all raises on
-# `repos = sorted(...)` — a statement that sits OUTSIDE all five acquisition
-# blocks, and therefore has no label of its own.
+# Missing the fields `is_external` indexes, so fetch_all raises on
+# `repos = sorted(...)`, which sits outside every acquisition block and has no
+# label of its own.
 MALFORMED_PR = {"id": "P1", "merged": True,
                 "repository": {"nameWithOwner": "someone/theirs"}}
 
 
 def malformed_gql(token, query, variables=None, **kwargs):
-    """fake_gql, but the PR page carries a node is_external() cannot read."""
     if "pullRequests" in query:
         return {"user": {"pullRequests": {**EMPTY_PAGE,
                                           "nodes": [MALFORMED_PR]}}}
@@ -77,8 +59,6 @@ def malformed_gql(token, query, variables=None, **kwargs):
 
 
 class TestDurabilityFallback(unittest.TestCase):
-    """A failed acquisition renders from the cache and says which one failed."""
-
     BOOM = RuntimeError("GraphQL errors: [{'type': 'SERVICE_UNAVAILABLE'}]")
 
     def snapshot(self):
@@ -88,9 +68,7 @@ class TestDurabilityFallback(unittest.TestCase):
                 "prs": {}, "issues": [], "totals": {}, "ourloc": {}}
 
     def run_main(self, *patchers, gql=None, cache=True):
-        """main() with `patchers` in place. `cache` False means no cache file
-        at all, which is the incomplete-cache path. Returns (everything main
-        printed, the output directory, the cache file)."""
+        # cache=False writes no cache file: the incomplete-cache path.
         td = _ghw_temp.mkdtemp()
         self.addCleanup(shutil.rmtree, td)
         cache_file = Path(td) / "impact-cache.json"
@@ -110,26 +88,19 @@ class TestDurabilityFallback(unittest.TestCase):
         return buf.getvalue(), out, cache_file
 
     def broken(self, name, error):
-        """A patcher that makes the named callable raise `error`."""
         target = (render_impact.common if INNER_ACQUISITIONS[name] == "common"
                   else render_impact)
         return mock.patch.object(target, name, side_effect=error)
 
     def fallback_line(self, text):
-        """The run's one fallback line, out of everything the run printed.
-
-        Counted over the whole output rather than asserted on a
-        `splitlines()` element: the line cannot contain a newline by
-        construction, so that property has to be asserted somewhere else
-        (see the collapsed-message test).
-        """
+        # Counted over the whole output; the collapsed-message test asserts the
+        # line holds no newline.
         matched = [line for line in text.splitlines()
                    if line.startswith("fetch failed")]
         self.assertEqual(len(matched), 1)
         return matched[0]
 
     def whole_fetch_failure(self, error):
-        """main() with the whole fetch entry point failing."""
         return self.run_main(
             mock.patch.object(render_impact, "fetch_all", side_effect=error))
 
@@ -141,8 +112,7 @@ class TestDurabilityFallback(unittest.TestCase):
         self.assertTrue((out / "impact.svg").exists())
 
     def test_each_inner_acquisition_is_named_in_its_own_line(self):
-        # The whole point: five acquisitions behind one entry point, five
-        # names. Naming only the entry point is issue #55's defect.
+        # Each acquisition behind fetch_all must be named, not only the entry point.
         for phase in INNER_ACQUISITIONS:
             with self.subTest(phase=phase):
                 text, _out, _cache = self.run_main(self.broken(phase, self.BOOM))
@@ -150,8 +120,7 @@ class TestDurabilityFallback(unittest.TestCase):
 
     def test_the_five_lines_are_distinguishable(self):
         # The output directory differs per run, so everything from "; rendered"
-        # on is normalised away — otherwise the lines would be "distinct" for
-        # a reason that has nothing to do with the phase.
+        # on is dropped; otherwise the lines differ for reasons unrelated to the phase.
         lines = set()
         for phase in INNER_ACQUISITIONS:
             text, _out, _cache = self.run_main(self.broken(
@@ -160,12 +129,9 @@ class TestDurabilityFallback(unittest.TestCase):
         self.assertEqual(len(lines), len(INNER_ACQUISITIONS))
 
     def test_a_leftover_label_does_not_name_the_next_run(self):
-        # Two runs in one process, which no single-run control can see. Run 1
-        # fails inside an acquisition with NO cache, so it re-raises and
-        # nothing consumes the label. Run 2's acquisitions all succeed and the
-        # failure lands on a statement outside every one of them — the honest
-        # name is the entry point, and a leftover from run 1 would suppress
-        # exactly that.
+        # Run 1 fails inside an acquisition with no cache, so it re-raises and
+        # nothing consumes the label. Run 2 fails outside every acquisition, so
+        # the honest name is the entry point; a leftover label would hide it.
         with self.assertRaises(RuntimeError):
             self.run_main(self.broken("fetch_issues", self.BOOM), cache=False)
         text, _out, _cache = self.run_main(gql=malformed_gql)
@@ -174,8 +140,7 @@ class TestDurabilityFallback(unittest.TestCase):
         self.assertNotIn("fetch_issues", line)
 
     def test_the_fallback_run_does_not_write_the_cache(self):
-        # The cache is the only data left on this path; writing a
-        # half-fetched set over it would throw that away too.
+        # The cache is the only data left on this path.
         _text, _out, cache_file = self.run_main(
             mock.patch.object(render_impact, "fetch_all", side_effect=self.BOOM))
         before = cache_file.read_bytes()
@@ -184,9 +149,8 @@ class TestDurabilityFallback(unittest.TestCase):
         self.assertEqual(cache_file.read_bytes(), before)
 
     def test_a_multiline_error_keeps_the_line_to_one_line(self):
-        # Asserted over the WHOLE output: an uncollapsed message would spill
-        # "one" and "two" onto lines of their own, which no per-line
-        # assertion on the matched line would see.
+        # Asserted over the whole output: an uncollapsed message would spill
+        # "one" and "two" onto lines the matched-line assertions never see.
         text, _out, _cache = self.whole_fetch_failure(
             RuntimeError("GraphQL errors:\n  one\n  two"))
         line = self.fallback_line(text)
@@ -194,8 +158,6 @@ class TestDurabilityFallback(unittest.TestCase):
         self.assertIn("two", line)
 
     def test_an_incomplete_cache_still_propagates(self):
-        # No fallback data: the fetch's own error escapes and the run exits
-        # non-zero rather than rendering a partial card.
         td = _ghw_temp.mkdtemp()
         self.addCleanup(shutil.rmtree, td)
         argv = ["render-impact.py", "--user", "me", "--token", "t",

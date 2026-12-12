@@ -1,19 +1,12 @@
-# Every dependency in this repo is pinned to an exact version, deliberately:
-# a tool or library release must never turn CI red on an unchanged commit.
-# The cost of that choice is that pins go stale silently, and a stale pin is
+# Exact pins go stale silently, and a stale pin is
 # how a fixed CVE stays exploitable. Dependabot pays that cost back — it is
 # the counterpart to the pip-audit job in audit.yml, which detects the problem
 # but cannot fix it.
-#
-# There is no npm entry and no eslint here: this repo has no JavaScript at
-# all. The renderers emit SVG as text.
+# No npm entry: the repo has no JavaScript.
 
 version: 2
 updates:
-  # requirements/dev.txt (lint/type toolchain) and requirements/test.txt
-  # (coverage + pytest, pinned for local runs only). There is no backend
-  # entry: the runtime is pure stdlib with zero third-party imports, so
-  # these tool pins are the entire pip surface.
+  # No runtime entry: the runtime has no third-party imports, so these tool pins are the whole pip surface.
   - package-ecosystem: pip
     directory: "/requirements"
     schedule:
@@ -26,9 +19,7 @@ updates:
       prefix: "build"
       include: scope
 
-  # The workflows pin every action to a commit SHA with the version in a
-  # trailing comment. A SHA pin does not move at all — which is the point,
-  # since these jobs run with a repository token — and it is also why this
+  # Actions are SHA-pinned with the version in a trailing comment; this
   # entry is not optional: without Dependabot a SHA pin is simply frozen
   # forever. It rewrites both the SHA and the comment.
   - package-ecosystem: github-actions
@@ -45,10 +36,7 @@ updates:
     # github/codeql-action/init and .../analyze are separate dependencies to
     # Dependabot, so ungrouped it files ONE HALF-BUMP PR PER PIN, and a tree
     # whose init and analyze pins disagree fails every CodeQL run with a
-    # configuration error. Each group applies only to its named update kind:
-    # the version-update group keeps every action version bump in one atomic PR,
-    # and the security-update group does the same for every action security
-    # bump. The in-tree tripwire is test_ci_workflows.py.
+    # configuration error. Tripwire: test_ci_workflows.py.
     groups:
       github-actions:
         applies-to: version-updates

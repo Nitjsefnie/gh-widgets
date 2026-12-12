@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Public, normalized GitHub data and versioned snapshot contract.
-
-The renderers' private caches are implementation details.  This module is the
-small, dependency-free boundary for consumers that need to exchange public
-GitHub data with the renderers.  Only ``fetch_authored_snapshot`` constructs a
-supported snapshot; ``_build_snapshot`` is an internal producer helper whose
-input is always validated before it crosses the boundary.
-"""
+"""Public GitHub data and the versioned snapshot contract."""
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -56,9 +49,8 @@ _COLLECTION_FIELDS = ("repositories", "issues", "pull_requests")
 _ISSUE_STATES = frozenset(("OPEN", "CLOSED"))
 _PULL_REQUEST_STATES = frozenset(("OPEN", "CLOSED", "MERGED"))
 # `IssueStateReason` is upstream-controlled and already returns members this
-# consumer never named (DUPLICATE), so v1 deliberately does not enforce the
-# enum: an unknown reason is accepted and kept as the exact source spelling for
-# reconciliation, bounded only by the length that may cross the boundary.
+# consumer never named (DUPLICATE), so v1 does not enforce the enum: an unknown
+# reason is kept verbatim for reconciliation, bounded only by length.
 MAX_STATE_REASON_LENGTH = 64
 _RFC3339 = re.compile(
     r"\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}"
@@ -97,12 +89,10 @@ def _normalise_item(node, *, include_state_reason):
 
 
 def normalise_issue(node: dict) -> dict:
-    """Convert a GitHub GraphQL issue node to its public record shape."""
     return _normalise_item(node, include_state_reason=True)
 
 
 def normalise_pull_request(node: dict) -> dict:
-    """Convert a GitHub GraphQL pull-request node to its public record shape."""
     out = _normalise_item(node, include_state_reason=False)
     out.update({
         "merged_at": node.get("mergedAt"),
@@ -112,7 +102,6 @@ def normalise_pull_request(node: dict) -> dict:
 
 
 def _public_repository(repo: dict) -> dict:
-    """Keep only the public repository fields used by snapshot consumers."""
     return {
         "id": repo["id"],
         "nameWithOwner": repo["nameWithOwner"],
@@ -126,7 +115,6 @@ def _public_repository(repo: dict) -> dict:
 # boundary must not execute attacker-controlled container behavior.
 # pylint: disable=unidiomatic-typecheck
 def _exact_keys(value, expected, context):
-    """Require a JSON object to have exactly the documented fields."""
     if type(value) is not dict:
         raise SnapshotValidationError(f"{context} must be an object")
     expected = set(expected)
@@ -331,7 +319,6 @@ def _validate_snapshot(snapshot: dict) -> dict:
 def _build_snapshot(*, account: dict, repositories: list[dict],
                     issues: list[dict], pull_requests: list[dict],
                     generated_at: Optional[str] = None) -> dict:
-    """Build the only supported v1 snapshot shape, for internal producers."""
     timestamp = (generated_at if generated_at is not None else datetime.now(
         timezone.utc).isoformat(timespec="seconds"))
     snapshot = {
@@ -347,13 +334,9 @@ def _build_snapshot(*, account: dict, repositories: list[dict],
 
 def fetch_authored_snapshot(token: str, login: str, *, gql_fn=None,
                             max_pages: Optional[int] = None) -> dict:
-    """Fetch all public issues and pull requests authored by an account.
-
-    The token is used only for API calls and is deliberately absent from the
-    returned public snapshot. Environment-based insider and email additions
-    are also disabled so this boundary is deterministic and cannot publish
-    configuration or credentials.
-    """
+    # The token never enters the snapshot. include_environment=False keeps the
+    # boundary deterministic: environment insiders and emails cannot publish
+    # configuration or credentials.
     identity = ghwidgets_common.fetch_identity(
         token, login, gql_fn=gql_fn, include_environment=False,
         include_public_orgs=True)
@@ -363,10 +346,8 @@ def fetch_authored_snapshot(token: str, login: str, *, gql_fn=None,
     issues = ghwidgets_common.fetch_issues(
         token, identity.login, max_pages=max_pages, gql_fn=gql_fn)
 
-    # Public memberships of orgs the account administers are the only
-    # membership relationship in the public classification.  The set is
-    # transient and never crosses the snapshot boundary; concealed ones are
-    # neither serialized nor used for a public ownership claim.
+    # Only public memberships classify items; the set never crosses the
+    # snapshot boundary and concealed memberships are never used.
     public_insiders = ghwidgets_common.insider_set(
         identity.login, identity.public_orgs, extra=())
     public_pull_requests = [
@@ -391,7 +372,6 @@ def fetch_authored_snapshot(token: str, login: str, *, gql_fn=None,
 
 
 def load_snapshot(path: SnapshotPath) -> dict:
-    """Read and validate a public snapshot from JSON."""
     path = Path(path)
     try:
         snapshot = json.loads(path.read_text(encoding="utf-8"))
@@ -402,6 +382,5 @@ def load_snapshot(path: SnapshotPath) -> dict:
 
 
 def write_snapshot(path: SnapshotPath, snapshot: dict) -> None:
-    """Validate and atomically write a public snapshot under the common lock."""
     _validate_snapshot(snapshot)
     ghwidgets_common.save_cache(path, snapshot)

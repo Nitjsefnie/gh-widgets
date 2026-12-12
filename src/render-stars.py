@@ -1,21 +1,5 @@
 #!/usr/bin/env python3
-"""Render cumulative star history for public repositories (stdlib only).
-
-GH_WIDGETS_GH_STAR_REPOS / --repos: comma-separated owner/repo names.
-GH_WIDGETS_OUT_DIR, GH_WIDGETS_THEME, GH_TOKEN and GH_WIDGETS_GH_TOKEN_FILE
-match the other renderers.
-GH_WIDGETS_STARS_CACHE_FILE / --cache-file defaults to
-/var/lib/gh-widgets/stars-cache.json;
-GH_WIDGETS_CACHE_FILE is deliberately ignored (the service uses it for the
-profile cache).
-
-GitHub supplies only CURRENT stargazers: users who un-starred are absent.
-The list is capped at 40,000; the graph discloses truncation, while the current
-repository total remains separate. No attempt is made to bypass that cap.
-Every run refetches the whole list because old stars can disappear. The
-separate, locked, atomic cache is for failed-fetch fallback only, always stamped
-on the SVG. Explicitly private or missing repositories never use fallback.
-"""
+"""Render cumulative star history for public repositories (stdlib only)."""
 import argparse
 import importlib.util
 import os
@@ -44,7 +28,10 @@ common.check_version(REQUIRED_COMMON)
 THEMES = common.THEMES
 gql = common.gql
 CACHE_VERSION = 1
+# GitHub lists only current stargazers (un-starred users are absent), capped at 40,000.
+# The cache is for failed-fetch fallback only; a private or missing repo never uses it.
 MAX_STARS = 40000
+# GH_WIDGETS_CACHE_FILE is deliberately ignored: the service uses it for the profile cache.
 DEFAULT_CACHE_FILE = '/var/lib/gh-widgets/stars-cache.json'
 STARS_QUERY = '''
 query($owner: String!, $name: String!, $cursor: String) {
@@ -74,7 +61,7 @@ def parse_ts(value):
 
 
 def validate_history(history):
-    """Reject corrupt data; GitHub may list fewer stars than it counts."""
+    # GitHub may list fewer stars than it counts.
     total = history['total']
     dates = history['starred_at']
     if (isinstance(total, bool) or not isinstance(total, int) or total < 0
@@ -113,10 +100,8 @@ def fetch_stars(token, repo):
     raise common.PaginationLimitError('star history did not reach the final page')
 
 
-# Geometry is kept together so the labels and step line use the same axes.
 # pylint: disable=too-many-locals
 def render_stars(C, repo, history, now=None):
-    """Draw a step for each star, with elapsed UTC time on the x axis."""
     repo = history.get('nameWithOwner', repo)
     now = now or datetime.now(timezone.utc)
     dates = sorted(min(parse_ts(s), now) for s in history['starred_at'])

@@ -12,16 +12,12 @@ from pathlib import Path
 
 USER = "bench-user"
 ORG = "bench-org"
-# A membership that only arrives on the org connection's SECOND page. The
-# profile card builds its insider set from that query, so a fixture that only
-# ever answers one page cannot tell a renderer that walks the connection from
-# one that stops at the first hundred. It stays out of identity.json and the
-# manifest on purpose: those model the identity query, which the other two
-# renderers use to derive identity.
+# Membership served only on the org connection's second page, so a renderer
+# that stops at the first page is caught. Kept out of identity.json and the
+# manifest: those model the identity query, which the other renderers use.
 ORG_ON_PAGE_TWO = "bench-org-late"
 AUTHOR_EMAIL = "bench-user@users.noreply.github.com"
-# The renderers still call datetime.now(); these fixed future inputs make
-# current output stable without proving those wall-clock reads are absent.
+# Renderers still call datetime.now(); fixed future inputs keep output stable.
 FUTURE = "9998-01-01T00:00:00Z"
 EXPECTED_OURLOC_LINES = 120 * 60 + 80
 REPOSITORIES = (
@@ -305,9 +301,7 @@ def _write_calendar_payload(payload_dir):
 
 
 def _write_profile_orgs_payload(payload_dir, identity_user):
-    """ORG_QUERY's payload: the account's own fields and a paged org
-    connection. Two pages, so a run walks to the second and merges both orgs
-    into the insider set the profile card classifies against."""
+    # Two pages, so a run must walk to the second to get both orgs.
     pages = [
         _connection_page([_organization(ORG, 9001)], True,
                          "profile-orgs-page-2", 2),
@@ -421,7 +415,6 @@ def _write_caches(cache_dir, user, calendar_days, cached_prs, issue_nodes,
 
 
 def _validate_fixture_root(root):
-    """Require an empty fixture directory outside this checkout."""
     root = Path(root)
     repo_root = Path(__file__).resolve().parents[2]
     root_resolved = root.resolve()
@@ -438,7 +431,6 @@ def _validate_fixture_root(root):
 
 
 def build(root):
-    """Create a fresh fixture root and return its repository head map."""
     root = Path(root)
     _validate_fixture_root(root)
     mirror_dir = root / "mirror"

@@ -1,12 +1,4 @@
-"""An automated ratchet commit never cancels a run of the commit it follows,
-and no later push cancels or evicts a run whose verdict the aggregate folds.
-
-Every workflow a push triggers is checked, including ones added later: its
-concurrency groups are evaluated for a ratchet push and for the pushes around
-it. A shared group lets the ratchet run cancel an in-progress run (when
-cancel-in-progress is on) or evict a pending one (the default queue keeps
-only the newest pending run), so the ratchet run's group must be its own.
-"""
+"""A ratchet push shares no concurrency group with a run it could cancel or evict."""
 import functools
 import re
 import unittest
@@ -53,7 +45,6 @@ def _equal(left, right):
 
 
 def evaluate(text, context):
-    """Evaluate the GitHub expression subset these workflows use."""
     tokens = _tokens(text)
 
     def peek():
@@ -117,7 +108,6 @@ def evaluate(text, context):
 
 
 def render(value, context):
-    """Render a scalar that may embed ``${{ }}`` interpolations."""
     if not isinstance(value, str):
         return value
     whole = re.fullmatch(r"\s*\$\{\{(.*)\}\}\s*", value, re.S)
@@ -140,9 +130,8 @@ def push(run_id, email, username=None, ref="refs/heads/main"):
                   "repository": {"default_branch": "main"}}}}
 
 
-# The push actor is the account in both cases (a deploy-key push), so only
-# the commit's committer tells a ratchet commit apart. The ratchet contexts
-# carry no committer username: the payload does not promise one.
+# The push actor is the account in both cases (deploy-key push), so only the committer
+# tells a ratchet commit apart; the payload promises no committer username.
 HUMAN = push("101", "75166987+Nitjsefnie@users.noreply.github.com",
              "Nitjsefnie")
 RATCHET = push("102", BOT_EMAIL)
@@ -154,9 +143,7 @@ FOLDED = {aggregate_gate.WORKFLOW_FILE, aggregate_gate.SECRETS_WORKFLOW, aggrega
 
 
 def _rule_sections(text):
-    """Parse only the top-level keys the rule reads; a full parse of every
-    workflow costs the speed gate's unit-suite count millions of statements.
-    A job-level concurrency key (none today) falls back to the full parse."""
+    # A full parse of every workflow costs the speed gate's unit-suite count millions of statements.
     if re.search(r"^[ \t]+[\"']?concurrency[\"']?[ \t]*:", text, re.M):
         return yaml.safe_load(text)
     return yaml.safe_load("".join(

@@ -1,24 +1,5 @@
 #!/usr/bin/env python3
-"""Resolve the commit each repo of an impact run will be blamed at.
-
-An audit compares two counting methods, and a memory comparison compares two
-git-fame builds; both do it across runs that clone minutes apart. Cloning the
-default branch means each of those clones takes whatever the tip happens to be
-at that moment, so a repo that moves mid-comparison quietly makes the arms
-incomparable while every report still reads clean.
-
-This writes the manifest that `GH_WIDGETS_IMPACT_REPO_PINS` names: the repo
-set the run will blame, each at one commit, resolved once up front from the
-renderer's own GraphQL query. Run it before the arms, not per arm.
-
-    scripts/resolve-repo-pins.py --user Nitjsefnie --out pins.json
-
-`--shards N` also gives each pin a `shard` in [0, N), balanced on the repos'
-GitHub `diskUsage`, so N jobs can each blame one (`GH_WIDGETS_IMPACT_SHARD`).
-
-It is CI tooling: install.sh does not deploy it, and the renderers do not
-import it.
-"""
+"""Resolve the one commit each repo of a pinned impact run is blamed at (CI tooling, not deployed)."""
 import argparse
 import importlib.util
 import json
@@ -28,7 +9,6 @@ from pathlib import Path
 
 
 def load_renderer(path=None):
-    """Load render-impact.py as a module, for its fetch functions."""
     path = Path(path) if path else Path(__file__).resolve().parent.parent / "src/render-impact.py"
     spec = importlib.util.spec_from_file_location("render_impact", path)
     if spec is None or spec.loader is None:
@@ -39,12 +19,7 @@ def load_renderer(path=None):
 
 
 def pin_manifest(blamed_repos, totals):
-    """Return ``{repo: {branch, head}}`` for the repos a run will blame.
-
-    Repos without a resolvable head are omitted rather than pinned to an empty
-    commit: update_loc skips those too, so pinning them would make the
-    manifest disagree with the run it is supposed to describe.
-    """
+    # update_loc skips repos without a head, so pinning them would make the manifest disagree with the run.
     pins = {}
     for repo in sorted(blamed_repos):
         t = totals.get(repo) or {}
@@ -55,7 +30,7 @@ def pin_manifest(blamed_repos, totals):
 
 
 def fetch_disk_usage(renderer, token, repos):
-    """``{repo: diskUsage KiB}``, 15 repos per query; a vanished repo weighs 0."""
+    # A vanished repo weighs 0.
     usage = {}
     for i in range(0, len(repos), 15):
         chunk = repos[i:i + 15]
@@ -69,11 +44,7 @@ def fetch_disk_usage(renderer, token, repos):
 
 
 def assign_shards(pins, weights, shards):
-    """Give each pin a shard, largest repo first onto the lightest shard.
-
-    Disk usage is load-invariant, unlike a timing; ties break by name and to
-    the lowest-numbered shard, so the same input yields the same split.
-    """
+    # Disk usage is load-invariant, unlike a timing; ties break by name and lowest shard, so the split is deterministic.
     loads = [0] * shards
     for repo in sorted(pins, key=lambda r: (-weights.get(r, 0), r)):
         shard = min(range(shards), key=lambda k: loads[k])
@@ -90,7 +61,6 @@ def positive_int(raw):
 
 
 def write_manifest(path, pins):
-    """Write the manifest, refusing to write one that pins nothing."""
     if not pins:
         raise SystemExit("error: refusing to write an empty pin manifest — "
                          "an empty file un-pins the whole run silently")
@@ -103,7 +73,6 @@ def write_manifest(path, pins):
 
 
 def merged_external_repos(renderer, token, login, insiders):
-    """The repo set update_loc would blame: merged, external pull requests."""
     prs, _by_id = renderer.fetch_pull_requests(token, login, None)
     return {pr["repository"]["nameWithOwner"] for pr in prs
             if pr["merged"] and renderer.common.is_external(pr, insiders)}

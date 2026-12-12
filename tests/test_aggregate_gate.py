@@ -1,5 +1,4 @@
 """Needs-based verdicts for the consolidated CI aggregate job."""
-# Existing workflow/aggregate controls stay together in these test modules.
 import contextlib
 import io
 import json
@@ -62,8 +61,6 @@ def _run(identifier, started, workflow=11, branch="feature", **fields):
 
 
 class FakeTransport:
-    """Return API-shaped values and record every request option."""
-
     def __init__(self, responses=None, error=None):
         self.responses = responses or {}
         self.error = error
@@ -129,7 +126,6 @@ def _dispatch_environment():
 
 
 class FakeClock:
-    """Advance only when the injected wait function is called."""
 
     def __init__(self, advances=None):
         self.now = 1000.0
@@ -1067,14 +1063,7 @@ class SizeScanTests(unittest.TestCase):
         self.assertEqual(transport.calls, [])
 
     def test_the_second_scan_cannot_restart_a_fresh_wait_bound(self):
-        """Both scans draw down ONE shared deadline.
-
-        The secrets scan burns the whole budget polling an unfinished run;
-        the size scan then gets nothing left and must fail closed WITHOUT
-        querying, instead of restarting a fresh full bound. That is what
-        keeps the aggregate inside one bound so it can always still print
-        its verdict table.
-        """
+        # One shared deadline keeps the aggregate inside a single bound, so it can still print its verdict table.
         environment = _dispatch_environment()
         environment["GH_WIDGETS_SCAN_WAIT_BOUND_S"] = "240"
         running = _secret_run(7, "2026-09-07T11:00:00Z",

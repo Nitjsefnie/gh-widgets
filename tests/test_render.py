@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for render.py. Stdlib only, like the thing it tests.
-
-    python3 -m unittest discover -v
-
-No network: every case is a hand-built contribution calendar.
-"""
-# Language SVG regressions belong alongside the other profile renderer tests.
+"""Tests for render.py."""
 import datetime
 import importlib.util
 import io
@@ -35,7 +29,6 @@ spec.loader.exec_module(render)
 
 
 def calendar(counts):
-    """Build a contributionCalendar `weeks` payload from oldest->newest counts."""
     base = datetime.date(2026, 1, 1)
     return [{"contributionDays": [
         {"date": (base + datetime.timedelta(days=i)).isoformat(),
@@ -52,17 +45,15 @@ class ComputeStreak(unittest.TestCase):
         return render.compute_streak(calendar(counts))[1]
 
     def test_today_not_logged_yet_forgives_one_zero(self):
-        # The whole reason a leading zero is skipped: the newest day may not
-        # be recorded yet, or the calendar's UTC day is ahead of the viewer.
+        # The newest day may not be recorded yet, or the calendar's UTC day
+        # is ahead of the viewer.
         self.assertEqual(self.current([1] * 5 + [0]), 5)
 
     def test_two_zeros_end_the_streak(self):
-        # A second zero is a real gap, not a logging artifact.
         self.assertEqual(self.current([1] * 5 + [0, 0]), 0)
 
     def test_streak_that_ended_long_ago_is_not_current(self):
-        # Regression: skipping *every* leading zero reported a month-old
-        # streak as current.
+        # Skipping every leading zero would report a month-old streak as current.
         self.assertEqual(self.current([1] * 5 + [0] * 30), 0)
 
     def test_active_streak_counts_to_today(self):
@@ -87,8 +78,6 @@ class ComputeStreak(unittest.TestCase):
         self.assertEqual(self.longest([1, 1, 0, 1, 1, 1, 0, 1]), 3)
 
     def test_longest_ignores_the_leading_zero_rule(self):
-        # `longest` looks at the whole window; the skip-one rule is only
-        # about what counts as *current*.
         self.assertEqual(self.longest([1] * 5 + [0] * 30), 5)
 
 
@@ -102,9 +91,9 @@ class ExternalContributions(unittest.TestCase):
 
     def test_excludes_own_repos_and_orgs(self):
         prs = self.prs(
-            ("me/mine", True, False),          # own account
-            ("MyOrg/thing", True, False),      # own org
-            ("someone/theirs", True, False),   # external
+            ("me/mine", True, False),
+            ("MyOrg/thing", True, False),
+            ("someone/theirs", True, False),
         )
         self.assertEqual(
             render.external_contributions(prs, "me", ["MyOrg"]), (1, 1, 1))
@@ -143,11 +132,10 @@ class ExternalIssues(unittest.TestCase):
 
     def test_excludes_own_repos_and_orgs(self):
         issues = self.issues(
-            ("me/mine", "CLOSED", "COMPLETED", False),        # own account
-            ("MyOrg/thing", "CLOSED", "COMPLETED", False),    # own org
-            ("someone/theirs", "CLOSED", "COMPLETED", False),  # external
+            ("me/mine", "CLOSED", "COMPLETED", False),
+            ("MyOrg/thing", "CLOSED", "COMPLETED", False),
+            ("someone/theirs", "CLOSED", "COMPLETED", False),
         )
-        # one external issue, in one external repo, maintainer-accepted
         self.assertEqual(
             render.external_issues(issues, "me", ["MyOrg"]), (1, 1, 1))
 
@@ -161,9 +149,6 @@ class ExternalIssues(unittest.TestCase):
         self.assertEqual(render.external_issues(issues, "me", []), (0, 0, 0))
 
     def test_only_completed_closures_count_as_accepted(self):
-        # OPEN and NOT_PLANNED issues are opened-but-not-accepted; only a
-        # CLOSED issue with stateReason COMPLETED counts as maintainer-
-        # accepted (the merged-PR analog).
         issues = self.issues(
             ("a/x", "CLOSED", "COMPLETED", False),
             ("a/y", "CLOSED", "NOT_PLANNED", False),
@@ -203,8 +188,7 @@ PR_NODE = {"id": "P1", "merged": True, "repository": EXTERNAL_REPO}
 
 
 def complete_cache():
-    """A cache holding every input load_inputs needs, so a failed fetch can
-    still render (the durability fallback's precondition)."""
+    """A cache holding every input load_inputs needs, so a failed fetch can still render."""
     return {
         "version": render.CACHE_VERSION,
         "fetched_at": "2026-07-20T06:00:00+00:00",
@@ -216,7 +200,7 @@ def complete_cache():
 
 
 def repo_node(stars=0, forks=0, edges=(), name="me/repo"):
-    """One repositories-connection node. `edges` is (size, name, color)."""
+    """One repositories-connection node; `edges` is (size, name, color)."""
     return {"nameWithOwner": name, "stargazerCount": stars, "forkCount": forks,
             "languages": {"edges": [
                 {"size": size, "node": {"name": name, "color": color}}
@@ -224,7 +208,6 @@ def repo_node(stars=0, forks=0, edges=(), name="me/repo"):
 
 
 def weeks_of(days):
-    """A one-week contributionCalendar payload from a date -> count map."""
     return [{"contributionDays": [
         {"date": d, "contributionCount": c} for d, c in sorted(days.items())]}]
 
@@ -241,7 +224,7 @@ class FakeAPI:
         self.fail = False
         self.org_pages = []       # one nodes list per organizations call
         self.repo_pages = []      # one nodes list per repositories call
-        self.starred = []         # starredRepositories nodes
+        self.starred = []
         self.extra_org_pages = {}  # org login -> repository pages
         self.extra_org_totals = {}  # org login -> repositories.totalCount
         self.extra_org_errors = set()
@@ -250,11 +233,8 @@ class FakeAPI:
         self.repo_total: Optional[int] = None
 
     def page_info(self, pages_left):
-        """pageInfo for a scripted page: `pages_left` further pages are queued.
-
-        The cursor is derived from the remaining depth, so two consecutive
-        pages of one connection never hand back the same cursor.
-        """
+        # The cursor encodes the remaining depth, so consecutive pages never
+        # share one.
         if not pages_left:
             return {"hasNextPage": False, "endCursor": None}
         return {"hasNextPage": True, "endCursor": f"cursor-{pages_left}"}
@@ -345,7 +325,6 @@ class FakeAPI:
 
 
 def run_main(api, out_dir, cache_file, extra_orgs=""):
-    """Invoke render.main() against the fake API with argv/env patched in."""
     argv = ["render.py", "--user", "me", "--token", "fake",
             "--theme", "tokyonight", "--out-dir", str(out_dir)]
     with mock.patch.object(render, "gql", api), \
@@ -356,7 +335,6 @@ def run_main(api, out_dir, cache_file, extra_orgs=""):
 
 
 def run_main_capturing_output(api, out_dir, cache_file, extra_orgs=""):
-    """Run main and return its stdout and stderr without leaking test logs."""
     stdout = io.StringIO()
     stderr = io.StringIO()
     with redirect_stdout(stdout), redirect_stderr(stderr):
@@ -365,7 +343,6 @@ def run_main_capturing_output(api, out_dir, cache_file, extra_orgs=""):
 
 
 def recent_days(n):
-    """date -> count for the n days ending today (UTC)."""
     today = datetime.datetime.now(datetime.timezone.utc).date()
     return {(today - datetime.timedelta(days=i)).isoformat(): (i * 7 + 3) % 5
             for i in range(n)}
@@ -397,8 +374,7 @@ class CacheFile(unittest.TestCase):
 
 
 class EnvDefaults(unittest.TestCase):
-    """The argparse defaults read the env through common.env: the prefixed
-    name wins, and the bare pre-#217 spelling still feeds the default."""
+    """The prefixed env name wins; the bare legacy spelling still feeds the default."""
 
     def parse(self, env, *argv):
         with mock.patch.dict(os.environ, env, clear=True), \
@@ -442,11 +418,8 @@ class WindowedCalendar(unittest.TestCase):
         return [v for q, v in api.calls if "contributionCalendar" in q]
 
     def test_cold_backfill_merges_12_monthly_windows(self):
-        # The cold path must rebuild, from 12 monthly windowed responses,
-        # exactly the day map the old single full-year query produced:
-        # same dates, same counts (the fake serves window-correct slices
-        # of the one full-year map, so equality is the whole point, not
-        # the call count).
+        # The fake serves window-correct slices of one full-year map, so equal
+        # day maps prove the 12 windows rebuild what the single query returned.
         all_days = recent_days(365)
         api = FakeAPI()
         api.full_calendar = all_days
@@ -463,9 +436,9 @@ class WindowedCalendar(unittest.TestCase):
             self.assertIn("to", v)
             span = (datetime.datetime.fromisoformat(v["to"])
                     - datetime.datetime.fromisoformat(v["from"]))
-            # Monthly windows: each far below the node limit. (On a
-            # Feb-29 run the prune cutoff lands on Feb 28, so the final
-            # window absorbs the extra day and spans 32.)
+            # Each window is far below the node limit. On a Feb-29 run the prune
+            # cutoff lands on Feb 28, so the final window absorbs the extra day and
+            # spans 32.
             self.assertGreaterEqual(span.days, 28)
             self.assertLessEqual(span.days, 32)
 
@@ -477,20 +450,16 @@ class WindowedCalendar(unittest.TestCase):
                 mock.patch.dict(os.environ, {"GH_WIDGETS_GH_EXTRA_ORGS": ""}):
             render.fetch("t", "me")
 
-        served = api.served  # one sorted date list per calendar call
+        served = api.served
         self.assertEqual(len(served), 12)
 
-        # Consecutive windows share their boundary instant exactly.
         window_vars = self.calendar_vars(api)
         for prev, cur in zip(window_vars, window_vars[1:]):
             self.assertEqual(prev["to"], cur["from"])
 
-        # No date is served by two windows...
         flat = [d for dates in served for d in dates]
         self.assertEqual(len(flat), len(set(flat)))
-        # ...the union is the full year the single query would return...
         self.assertEqual(set(flat), set(all_days))
-        # ...and coverage is contiguous: no skipped day anywhere.
         dates = [datetime.date.fromisoformat(d) for d in sorted(flat)]
         for prev, cur in zip(dates, dates[1:]):
             self.assertEqual((cur - prev).days, 1)
@@ -509,13 +478,10 @@ class WindowedCalendar(unittest.TestCase):
             api.calls.clear()
             user_warm, warm_days = render.fetch("t", "me", cached)
 
-        # The cached history plus a 7-day window must rebuild exactly what
-        # the cold backfill returns — same days, same renderer structure.
         self.assertEqual(cold_days, warm_days)
         self.assertEqual(user_cold["contributionsCollection"],
                          user_warm["contributionsCollection"])
 
-        # The warm path must ask for exactly one trailing 7-day window.
         window_vars = self.calendar_vars(api)
         self.assertEqual(len(window_vars), 1)
         self.assertIn("from", window_vars[0])
@@ -535,9 +501,8 @@ class DurabilityFallback(unittest.TestCase):
             render.save_cache(cache_file, self.snapshot())
             api = FakeAPI()
             api.fail = True
-            # main() returning normally (not propagating the fetch error) is
-            # the exit-0 path; the __main__ wrapper only exits non-zero when
-            # an exception escapes.
+            # main() returning normally is the exit-0 path; only the __main__
+            # wrapper exits non-zero, when an exception escapes.
             stdout, stderr = run_main_capturing_output(api, out, cache_file)
             self.assertIn("fetch failed at fetch: simulated fetch failure",
                           stdout)
@@ -547,7 +512,6 @@ class DurabilityFallback(unittest.TestCase):
                 self.assertIn("cached data from 2026-07-20T06:00:00+00:00", svg)
             self.assertEqual((out / "last-updated.txt").read_text(),
                              "2026-07-20T06:00:00+00:00")
-            # A fallback run must not refresh the cache's timestamp.
             self.assertEqual(render.load_cache(cache_file)["fetched_at"],
                              "2026-07-20T06:00:00+00:00")
 
@@ -560,19 +524,12 @@ class DurabilityFallback(unittest.TestCase):
 
 
 class FallbackNaming(unittest.TestCase):
-    """The fallback line says WHICH acquisition failed and why (issue #55).
-
-    Injecting the same error at each of the three phases used to produce
-    three byte-identical lines, so an operator reading a journal had nothing
-    to act on beyond "something, somewhere, went wrong".
-    """
+    """The fallback line names which acquisition failed and why."""
 
     PHASES = ("fetch", "fetch_pull_requests", "fetch_issues")
     BOOM = "GraphQL errors: SERVICE_UNAVAILABLE"
 
     def fallback_run(self, phase, error):
-        """Run main() with `phase` failing against a complete cache, and
-        return (everything it printed, the output directory)."""
         with _ghw_temp.tempdir() as td:
             cache_file = Path(td) / "cache.json"
             out = Path(td) / "out"
@@ -583,9 +540,6 @@ class FallbackNaming(unittest.TestCase):
             with mock.patch.object(render, phase, side_effect=error), \
                     redirect_stdout(buf):
                 run_main(api, out, cache_file)
-            # The durability contract is unchanged: cards written, cache
-            # timestamp untouched, and main() returned rather than raising
-            # (a non-zero exit comes from the __main__ wrapper).
             for name in ("stats.svg", "streak.svg", "languages.svg",
                          "external.svg"):
                 self.assertTrue((out / name).exists())
@@ -594,12 +548,8 @@ class FallbackNaming(unittest.TestCase):
             return buf.getvalue(), out
 
     def fallback_line(self, phase, error):
-        """The run's one fallback line, out of everything it printed.
-
-        Counted over the whole output: the matched line cannot contain a
-        newline by construction, so the one-line property is asserted where it
-        can fail — see the collapsed-message test.
-        """
+        # The matched line cannot contain a newline by construction; the
+        # one-line property is asserted in the collapsed-message test.
         text, out = self.fallback_run(phase, error)
         matched = [line for line in text.splitlines()
                    if line.startswith("fetch failed")]
@@ -615,9 +565,8 @@ class FallbackNaming(unittest.TestCase):
                 self.assertIn("boom during " + phase, line)
 
     def test_the_three_lines_are_distinguishable(self):
-        # The point of the fix: one identical failure at three different
-        # phases must not read identically in a journal. The output path
-        # differs per run, so it is normalized away — otherwise every line
+        # The output path differs per run; normalize it away, or every line
+        # would look distinct.
         # would be "distinct" for a reason that has nothing to do with it.
         lines = set()
         for phase in self.PHASES:
@@ -627,11 +576,8 @@ class FallbackNaming(unittest.TestCase):
         self.assertEqual(len(lines), 3)
 
     def test_the_line_is_still_one_line_without_a_traceback(self):
-        # A multi-line error text (a JSON body, a wrapped traceback) must not
-        # turn the summary into a journal the operator has to reassemble.
-        # Asserted over the WHOLE output: uncollapsed, "line two" and "line
-        # three" would be lines of their own, which no assertion confined to
-        # the matched line can see.
+        # Asserted over the whole output: uncollapsed, "line two" and "line three"
+        # would be lines of their own, which the matched line alone cannot show.
         text, out = self.fallback_run(
             "fetch", RuntimeError("boom:\n  line two\n  line three"))
         self.assertIn("boom: line two line three", text)
@@ -646,10 +592,9 @@ class FallbackNaming(unittest.TestCase):
         self.assertIn("RuntimeError", line)
 
     def test_a_terminal_escape_in_the_error_is_stripped(self):
-        # This line is the first place these renderers put server-supplied
-        # text into a journal, and a terminal acts on ESC: an ANSI clear or an
-        # OSC title set here rewrites the operator's screen. The same control
-        # characters xml_escape strips for SVG text.
+        # The first place these renderers put server-supplied text into a journal,
+        # and a terminal acts on ESC (ANSI clear, OSC title). xml_escape strips
+        # the same controls for SVG.
         line, _out = self.fallback_line(
             "fetch", RuntimeError("GraphQL errors: [\x1b[2J\x1b[H pwned "
                                   "\x1b]0;hijacked\x07]"))
@@ -660,12 +605,7 @@ class FallbackNaming(unittest.TestCase):
 
 
 class ProfilePagination(unittest.TestCase):
-    """The profile connections are paged, not truncated at their first 100.
-
-    Everything derived from `user` — stars, forks, languages, and above all
-    the insider set that decides whether a PR is the account's own work — was
-    silently capped at the first page while `repositories.totalCount` was not.
-    """
+    """Profile connections are paged, not capped at the first 100 (the insider set derives from them)."""
 
     LANG = (500, "Python", "#3572A5")
 
@@ -709,13 +649,10 @@ class ProfilePagination(unittest.TestCase):
               "repository": {"nameWithOwner": "late-org/thing",
                              "isPrivate": False,
                              "owner": {"login": "late-org"}}}
-        # The membership arrived on page 2, so this is the account's own
-        # work — the truncation classified it external and under-reported it.
+        # The membership is on page 2: truncation would classify this as external.
         self.assertEqual(render.external_counts(user, [pr], []).pr_opened, 0)
 
     def test_a_genuinely_external_repo_is_still_external(self):
-        # Paging in more organizations must not widen the insider set beyond
-        # the ones actually returned.
         user = self.fetched(self.paged_api())
         self.assertEqual(
             render.external_counts(user, [PR_NODE], []).pr_opened, 1)
@@ -738,9 +675,8 @@ class ProfilePagination(unittest.TestCase):
         self.assertIn("2", str(raised.exception))
 
     def test_a_connection_without_pageinfo_raises(self):
-        # No pageInfo means the end of the connection cannot be established;
-        # returning what arrived would be exactly the silent truncation this
-        # replaces.
+        # Without pageInfo the end cannot be established; returning what arrived
+        # would be silent truncation.
         def gql_fn(_token, query, variables=None, **_kwargs):
             if "repositories" in query:
                 return {"user": {"repositories": {"totalCount": 101, "nodes": [repo_node()]}}}
@@ -762,13 +698,10 @@ class ProfilePagination(unittest.TestCase):
         self.assertIn("pageInfo", str(raised.exception))
 
     def stalling_gql(self, repos_pages, limit=10):
-        """A gql that serves `repos_pages` — one repositories connection per
-        entry, the last one repeated forever — and answers organizations, stars and
-        the calendar from their first page.
+        """A gql serving `repos_pages`, the last repeated forever.
 
-        The call limit is not decoration: with a stall guard deleted the walk
-        never ends, and an unbounded fake would hang the suite instead of
-        failing it. Returns (gql_fn, the cursors it was asked for).
+        The call limit makes a deleted stall guard fail the suite instead of
+        hanging it. Returns (gql_fn, the cursors it was asked for).
         """
         pages = list(repos_pages)
         cursors = []
@@ -796,8 +729,7 @@ class ProfilePagination(unittest.TestCase):
         return gql_fn, cursors
 
     def test_a_repeating_end_cursor_raises(self):
-        # The server keeps saying "there is another page" and keeps handing
-        # back a cursor already used. Walking it would never end.
+        # A cursor already used while hasNextPage stays true would never end.
         gql_fn, cursors = self.stalling_gql([
             {"pageInfo": {"hasNextPage": True, "endCursor": "LOOP"},
              "nodes": [repo_node()]}])
@@ -810,8 +742,6 @@ class ProfilePagination(unittest.TestCase):
         self.assertEqual(cursors, [None, "LOOP"])
 
     def test_has_next_page_without_an_end_cursor_raises(self):
-        # hasNextPage=true and no cursor to continue from: the walk cannot
-        # continue and cannot prove it reached the end.
         gql_fn, cursors = self.stalling_gql([
             {"pageInfo": {"hasNextPage": True, "endCursor": None},
              "nodes": [repo_node()]}])
@@ -825,8 +755,7 @@ class ProfilePagination(unittest.TestCase):
 
     def test_the_cached_user_keeps_its_shape(self):
         # The cache stores `user` verbatim; dropping pageInfo keeps it
-        # byte-compatible with what older builds wrote and with what the
-        # renderers read.
+        # byte-compatible with older builds.
         user = self.fetched(self.paged_api())
         for connection in ("repositories", "organizations"):
             self.assertNotIn("pageInfo", user[connection])
@@ -848,15 +777,13 @@ class PullRequestCache(unittest.TestCase):
             api.full_calendar = recent_days(3)
             pr = {"id": "P1", "merged": False, "repository": EXTERNAL_REPO}
 
-            # Run 1 (cold): the PR is OPEN, queried with all three states.
             api.pr_pages = [[pr]]
             run_main(api, out, cache_file)
             nums = self.big_numbers((out / "external.svg").read_text())
             self.assertEqual(nums[:3], ["1", "0", "1"])
 
-            # Run 2 (warm): the PR has merged, so the OPEN/CLOSED query no
-            # longer returns it. It must move to the cached half and be
-            # counted exactly once: still 1 opened, now 1 merged.
+            # Run 2 (warm): the merged PR no longer comes back from the OPEN/CLOSED
+            # query, so it must move to the cached half and count once.
             api.calls.clear()
             api.pr_pages = [[]]
             run_main(api, out, cache_file)
@@ -867,8 +794,8 @@ class PullRequestCache(unittest.TestCase):
             self.assertEqual(len(pr_queries), 2)
             self.assertIn("[OPEN, CLOSED]", pr_queries[0])
             self.assertNotIn("MERGED", pr_queries[0])
-            # A warm run additionally makes ONE single-page MERGED sweep so a
-            # PR opened and merged between renders is not lost (issue #3).
+            # A warm run also makes one single-page MERGED sweep, so a PR opened and
+            # merged between renders is not lost.
             self.assertIn("[MERGED]", pr_queries[1])
             self.assertTrue(render.load_cache(cache_file)["prs"]["P1"]["merged"])
 
@@ -886,8 +813,6 @@ class ForksReceived(unittest.TestCase):
         return user
 
     def test_forks_are_summed_over_the_repo_nodes(self):
-        # Same route as total_stars: a plain sum over the nodes the filtered
-        # core query returned.
         svgs, summary = render.build_svgs(
             render.THEMES["tokyonight"], self.user_with_forks(2, 5, 0), [], [])
         self.assertIn("forks received", svgs["stats.svg"])
@@ -895,9 +820,8 @@ class ForksReceived(unittest.TestCase):
         self.assertEqual(summary[1], 7)  # total_forks in the summary tuple
 
     def test_core_query_keeps_its_filters_and_selects_fork_count(self):
-        # Owned-only, non-fork, public repos are filtered server-side; a
-        # forked, private, or not-owned repo never reaches the sum because it
-        # is never in `nodes`. The same filters feed stars and public repos.
+        # Filtered server-side: a forked, private or not-owned repo is never in
+        # `nodes`, so it never reaches the sum; stars and public repos share the filters.
         api = FakeAPI()
         with mock.patch.object(render, "gql", api), \
                 mock.patch.dict(os.environ, {"GH_WIDGETS_GH_EXTRA_ORGS": ""}):
@@ -909,8 +833,7 @@ class ForksReceived(unittest.TestCase):
         self.assertIn("privacy: PUBLIC", core)
 
     def test_v2_cache_is_discarded_and_refetched(self):
-        # A v2 cache predates the extra-org stats in the cached user payload.
-        # It must be discarded and fully refetched rather than trusted.
+        # A v2 cache predates the extra-org stats in the cached user payload; refetch it.
         with _ghw_temp.tempdir() as td:
             cache_file = Path(td) / "cache.json"
             out = Path(td) / "out"
@@ -934,7 +857,7 @@ class ForksReceived(unittest.TestCase):
             self.assertEqual(stderr, "")
 
             calendar_vars = [v for q, v in api.calls if "contributionCalendar" in q]
-            self.assertEqual(len(calendar_vars), 12)  # cold backfill, not warm
+            self.assertEqual(len(calendar_vars), 12)
             svg = (out / "stats.svg").read_text()
             self.assertIn("forks received", svg)
             self.assertIn("public repositories: 2", svg)
@@ -961,15 +884,13 @@ class CorruptCache(unittest.TestCase):
             run_main(api, out, cache_file)
 
             calendar_vars = [v for q, v in api.calls if "contributionCalendar" in q]
-            # A cold cache backfills the whole year in 12 monthly windows.
             self.assertEqual(len(calendar_vars), 12)
             for v in calendar_vars:
                 self.assertIn("from", v)
             pr_queries = [q for q, _ in api.calls if "pullRequests" in q]
-            self.assertIn("MERGED", pr_queries[0])  # all states refetched
+            self.assertIn("MERGED", pr_queries[0])
             for name in ("stats.svg", "streak.svg", "languages.svg", "external.svg"):
                 self.assertTrue((out / name).exists())
-            # The successful run rewrites a clean, current-version cache.
             self.assertEqual(render.load_cache(cache_file)["version"], render.CACHE_VERSION)
 
 

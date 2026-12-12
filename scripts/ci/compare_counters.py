@@ -59,14 +59,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_BASELINE = REPO_ROOT / "gate/speed-baseline.json"
 SUPPORTED_SCHEMA = (3, 4, 5)
 
-# The smoke gate's factor, deliberately loose. It is a net for "something is
-# catastrophically wrong now" — an hour where the baseline says a minute — and
-# deliberately NOT for "this got slower". It is reported as a verdict with no
-# number attached, because the number is precisely what is not trustworthy
-# here.
+# Deliberately loose: a net for catastrophic slowdowns, not for "got slower".
 SMOKE_FACTOR = 3.0
 
-# The instrument names, and what a report may say.
 METRIC_NOTES = {
     "statement_count": (
         "a deterministic count of sys.monitoring LINE events in the "
@@ -82,19 +77,13 @@ METRIC_NOTES = {
         "rendering"),
 }
 
-# A testcase carrying any of these children did not pass, and its value is not
-# comparable: a failure can be cheap (an early assert) or dear (a timeout), and
-# either way it is measuring the wrong thing.
+# A failed testcase's value is not comparable: a failure can be cheap (early
+# assert) or dear (timeout).
 NOT_PASSED = ("failure", "error", "skipped")
 
 
 def _load_sibling(name):
-    """Import a module from beside this one, by path.
-
-    scripts/ci is not a package and deliberately has no __init__.py: it holds
-    standalone CI entry points, not an importable library. So counter.py and
-    baseline.py are loaded the way render.py loads ghwidgets_common.py.
-    """
+    # scripts/ci has no __init__.py: it holds standalone entry points, not a package.
     path = Path(__file__).resolve().with_name(f"{name}.py")
     spec = importlib.util.spec_from_file_location(f"ghw_{name}", path)
     if spec is None or spec.loader is None:
@@ -105,12 +94,8 @@ def _load_sibling(name):
 
 
 def _load_counter():
-    """Import scripts/ci/counter.py by path, for the same reason.
-
-    The population digest lives there because a digest computed two
-    different ways by two tools would compare unequal forever, and the
-    resulting refusal would be indistinguishable from a real change.
-    """
+    # The population digest lives in counter.py: computed two ways it would
+    # compare unequal forever, indistinguishable from a real change.
     path = Path(__file__).resolve().with_name("counter.py")
     spec = importlib.util.spec_from_file_location("ghw_counter", path)
     if spec is None or spec.loader is None:
@@ -122,10 +107,8 @@ def _load_counter():
 
 counter = _load_counter()
 baseline = _load_sibling("baseline")
-# The baseline document's error classes are re-exported rather than
-# redefined, so `except ComparisonError` here and `cd.ComparisonError` in a
-# test are the SAME class object and a baseline refusal is caught by this
-# file's own handler. One hierarchy, two addresses.
+# Re-exported, not redefined, so `except ComparisonError` here and
+# `cd.ComparisonError` in a test are the same class.
 ComparisonError = baseline.ComparisonError
 MissingBaseline = baseline.MissingBaseline
 
@@ -136,14 +119,12 @@ raised_entries = getattr(baseline, "raised_entries")
 
 
 def node_id(case: ET.Element) -> str:
-    """`tests.test_api::test_thing`, stable across runs and machines."""
     classname = case.get("classname", "")
     name = case.get("name", "")
     return f"{classname}::{name}" if classname else name
 
 
 def _is_unittest_collection_error(root: ET.Element) -> bool:
-    """Whether a failed counter child records unittest discovery/import failure."""
     failure_text = "\n".join(
         text
         for case in root.iter("testcase")
@@ -158,13 +139,8 @@ def _is_unittest_collection_error(root: ET.Element) -> bool:
 
 
 def scan_junit(path: Path, slopes: dict | None = None) -> tuple:
-    """One report's (passing values, present ids, non-passing ids).
-
-    Keep presence separate from passing values to diagnose missing workloads.
-    `time` holds the producer's counter, with gh-metric checked separately.
-    With slopes, use raw CPU minus slope times calibration CPU instead;
-    both raw parts are required on passing entries (#240).
-    """
+    # `time` holds the producer's counter; with slopes, raw CPU minus slope
+    # times calibration CPU replaces it.
     try:
         root = ET.parse(path).getroot()
     except ET.ParseError as exc:
@@ -210,23 +186,16 @@ def scan_junit(path: Path, slopes: dict | None = None) -> tuple:
 
 
 def parse_junit(path: Path) -> dict:
-    """{node_id: counter} for the passing testcases in one report."""
     return scan_junit(path)[0]
 
 
 def scan_instrument(path: Path) -> tuple:
-    """One report's (gh-metric, {node_id: gh-wall}), read once.
-
-    The metric is a property of the whole run, not of a testcase, so it is
-    taken from the testsuite element that carries it; a report that declares
-    none reports None, which is what a pre-counter report does and which
-    disables the mismatch check rather than inventing a metric.
-    """
     try:
         root = ET.parse(path).getroot()
     except ET.ParseError as exc:
         raise ComparisonError(f"{path} is not parseable JUnit XML: {exc}") from exc
     suite = root if root.tag == "testsuite" else root.find("testsuite")
+    # None for a pre-counter report, which disables the mismatch check.
     metric = suite.get("gh-metric") if suite is not None else None
     wall = {}
     for case in root.iter("testcase"):
@@ -241,16 +210,11 @@ def scan_instrument(path: Path) -> tuple:
 
 
 def fold_scans(scans: list) -> dict:
-    """The minimum value per test across already-scanned rounds.
-
-    The empty-list guard matches fold_rounds': an IndexError out of main is
-    exit 1, which this file reserves for "over budget", so a programming
-    error here would be reported to whoever reads the job summary as a
-    performance regression.
-    """
+    # The guard keeps an IndexError from exiting 1, which means "over budget".
     if not scans:
         raise ComparisonError("no JUnit reports given")
     rounds = [scan[0] for scan in scans]
+    # A test skipped in one round is not the same test in all of them.
     common = set(rounds[0])
     for other in rounds[1:]:
         common &= set(other)
@@ -262,23 +226,15 @@ def fold_scans(scans: list) -> dict:
 
 
 def fold_rounds(paths: list) -> dict:
-    """Per test, the MINIMUM across rounds.
-
-    A test must have passed in EVERY round to be included. One that passed
-    twice and was skipped once is not the same test in all three, and
-    letting it through would compare two different populations.
-    """
     if not paths:
         raise ComparisonError("no JUnit reports given")
     return fold_scans([scan_junit(Path(p)) for p in paths])
 
 
 def _diagnose_required(name, head_scans):
-    """One line per failing required name, naming the rounds and the why."""
     rounds = list(range(1, len(head_scans) + 1))
     absent = [n for n in rounds if name not in head_scans[n - 1][1]]
     if not absent:
-        # Present everywhere, so the fault is a verdict, not an omission.
         failing = [n for n in rounds if name in head_scans[n - 1][2]]
         return (f"- `{name}`: present in all {len(rounds)} head report(s) "
                 f"but did not pass in round(s) {_rounds(failing)}")
@@ -298,26 +254,6 @@ def _rounds(numbers):
 
 def verify_population(head_scans, base_folded, head_folded, require,
                       allow_removal):
-    """Refuse to compare a population smaller than the one that was declared.
-
-    Two distinct checks, because a gated set can be broken in two distinct
-    ways and one of them is invisible to the other:
-
-    * A name in `require` must exist and pass in EVERY head round, catching
-      a workload absent altogether and one present but skipped or failed —
-      reported differently, since a silent skip is a renamed renderer.
-    * In closed-set mode (either flag given), every name that passed at the
-      baseline must still pass at the head unless it was named in
-      `allow_removal`, which catches the variant leaving no trace at all: a
-      deleted testcase rather than a skipped one.
-
-    Presence is decided on `head_folded`; the diagnosis reads the scans.
-
-    The "gone from the baseline" check is scoped to the JUNIT CLASSNAMES the
-    head reports carry: one baseline covers every population, and each half
-    of the gate sees only its own reports, so an unscoped check would report
-    the unit-suite entry as a retired renderer on every run.
-    """
     require = list(require)
     allow_removal = list(allow_removal)
     conflict = sorted(set(require) & set(allow_removal))
@@ -328,14 +264,16 @@ def verify_population(head_scans, base_folded, head_folded, require,
             + " — that asks for a gate and an exemption at once; pick one"
         )
     if not require and not allow_removal:
-        # Permissive mode, which is what this tool has always done. The unit
-        # suite's membership changes by design and must not trip the gate.
+        # Permissive: the unit suite's membership changes by design.
         return
 
     problems = [
         _diagnose_required(name, head_scans)
         for name in sorted(require) if name not in head_folded
     ]
+    # Scoped to the classnames the head reports carry: one baseline covers
+    # every population and each gate half sees only its own reports, so an
+    # unscoped check would flag the unit-suite entry as a retired renderer.
     head_classes = {identifier.split("::", 1)[0]
                     for _times, present, _not in head_scans
                     for identifier in present}
@@ -360,26 +298,10 @@ def verify_population(head_scans, base_folded, head_folded, require,
 
 def verify_unit_population(expected_digest, population_file,
                            population="unit suite"):
-    # The caller passes the baseline's population key; the message reads it
-    # as prose, because it is the first thing a reader of a refusal sees.
-    """The collected population must be the one the baseline was measured over.
-
-    Named, not assumed to be the unit suite: `--population-file` is now
-    passed for the renderer workloads too, so a renderer refusal that said
-    "unit-test population" was the first thing a reader of it saw.
-
-    A counter total is a ratio over whatever tests happened to run, so a
-    suite that grew by twenty tests moves the total with no product change —
-    the field guide's own counter-ratchet lesson. Refusing is the honest form
-    of that: it does not silently compare two different populations, and it
-    does not exit green either. This matters MORE under a tight budget than a
-    loose one, because a tight budget makes an unrelated population change
-    look exactly like a regression.
-
-    No `--population-file` means the caller is gating a population whose
-    membership this file cannot enumerate — the renderer workload set, which
-    is guarded instead by --require-test. The guard is therefore opt-in.
-    """
+    # A counter total depends on which tests ran, so a grown suite moves it
+    # with no product change: refuse rather than compare two populations.
+    # Without --population-file the population cannot be enumerated (the
+    # renderer workloads, guarded by --require-test), so this guard is opt-in.
     if not population_file:
         return
     try:
@@ -425,13 +347,9 @@ def compare(base: dict, head: dict) -> dict:
     per_test = []
     for nid in shared:
         was, now = base[nid], head[nid]
-        # The floor is 0.05 because that number means two different things
-        # and is right for both. Under cpu_time it is the 50 ms line this
-        # file has always used, where the value is overhead rather than the
-        # work. Under a syscall count — a number that is thousands, hundreds
-        # of thousands — it excludes only entries that measured essentially
-        # nothing, and counts them in the totals regardless, which is where
-        # they belong.
+        # The 0.05 floor is the 50 ms overhead line under cpu_time; under a
+        # count it excludes only entries that measured nothing, which still
+        # count in the totals.
         if was >= 0.05:
             per_test.append((now - was, (now / was) - 1.0, nid, was, now))
     per_test.sort(reverse=True)
@@ -448,31 +366,21 @@ def compare(base: dict, head: dict) -> dict:
 
 
 def over_tolerance(base: dict, head: dict, tolerance: float) -> dict:
-    """Every entry whose head value exceeds `baseline * (1 + tolerance)`.
-
-    The down-only ratchet, per entry rather than on the total: a total can
-    hide one expensive entry behind a hundred cheap ones, and the issue asks
-    for a per-workload counter baseline, not a suite-wide one.
-    """
+    # Per entry, not on the total: a total can hide one expensive entry
+    # behind a hundred cheap ones.
     return {nid: (base[nid], head[nid]) for nid in sorted(set(base) & set(head))
             if head[nid] > base[nid] * (1.0 + tolerance)}
 
 
 def smoke_failures(head_wall: dict, baseline_wall: dict,
                    factor: float = SMOKE_FACTOR) -> list:
-    """Node ids whose wall time is more than `factor` times the recorded one.
-
-    Wall time is not a magnitude and never appears as one; this is the only
-    place elapsed seconds are consulted, and all it asks is whether the run
-    fell off a cliff.
-    """
+    # The only place elapsed seconds are consulted, and only as a cliff check.
     return sorted(nid for nid, was in baseline_wall.items()
                   if nid in head_wall and was > 0
                   and head_wall[nid] > was * factor)
 
 
 def _over_table(over: dict, envelopes: dict) -> list:
-    """The per-entry table for entries past the down-only tolerance."""
     rows = [
         "",
         f"**🔴 {len(over)} entry/entries past the down-only tolerance**",
@@ -487,7 +395,6 @@ def _over_table(over: dict, envelopes: dict) -> list:
 
 
 def _range_text(envelope) -> str:
-    """One entry's observed range and its sample count, for the table."""
     if not envelope:
         return "unknown"
     return (f"{_format_counter(envelope['min'])}–"
@@ -495,7 +402,6 @@ def _range_text(envelope) -> str:
 
 
 def _format_counter(value) -> str:
-    """A counter for a report: grouped when integral, 6 significant otherwise."""
     if float(value).is_integer():
         return f"{int(value):,}"
     return f"{value:.6g}"
@@ -567,8 +473,6 @@ def render(result: dict, threshold: float, base_label: str) -> str:
             "| --- | --- | ---: | ---: | ---: |",
         ]
         for _abs_delta, rel, nid, was, now in movers:
-            # The range is what makes "Was" trustworthy: a maximum nobody
-            # can see the sample behind is a number with no weight on it.
             lines.append(
                 f"| `{nid}` | {_range_text(envelopes.get(nid))} "
                 f"| {_format_counter(was)} | {_format_counter(now)} "
@@ -610,10 +514,6 @@ def render(result: dict, threshold: float, base_label: str) -> str:
 
 
 def render_failure(base_label: str, message: str) -> str:
-    """A job summary for the ComparisonError path: terse, but it names the
-    baseline and says what went wrong, which is the difference between a
-    failure somebody can act on and one they must reconstruct from a log.
-    """
     first = message.splitlines()[0] if message else "no reason given"
     return "\n".join([
         f"### Counter cost vs `{base_label}`",
@@ -629,18 +529,9 @@ def render_failure(base_label: str, message: str) -> str:
 
 def render_no_baseline(metric: str, head_folded: dict,
                        base_label: str) -> str:
-    """The report for a first run with nothing committed to compare against.
-
-    Same shape as the "no release exists yet" path this file has always had:
-    no comparison happened, and it exits 0 rather than failing a commit for
-    the absence of data. It must NOT print nothing — a green gate with an
-    empty summary is what this repository keeps failing reviews over.
-    """
-    # One run is one observation, and the validator refuses an envelope from
-    # fewer than two. So the block is printed in the right SHAPE and marked
-    # for what it is: pasting it in as-is is refused, which is the intended
-    # behaviour rather than an obstacle — a baseline from a single dispatch
-    # would record what one machine did once and call it a worst case.
+    # A first run exits 0 but must not print nothing: a green gate with an
+    # empty summary fails reviews. One run is one observation and the
+    # validator refuses n < 2, so pasting the block as-is is refused on purpose.
     provisional = {nid: {"min": value, "max": value, "n": 1}
                    for nid, value in head_folded.items()}
     block = json.dumps({"metric": metric, "entries": provisional},
@@ -670,10 +561,6 @@ def render_no_baseline(metric: str, head_folded: dict,
 
 
 def _resolve_metric(paths, label) -> str:
-    """The one instrument every head report agrees on, or a refusal: two
-    rounds disagreeing means there is no single number to compare, and
-    picking one silently is the failure this file is about.
-    """
     seen = []
     for path in paths:
         metric, _wall = scan_instrument(Path(path))
@@ -699,15 +586,8 @@ def _check_metric(baseline_metric, head_metric) -> None:
 
 def ratchet_check(old_path: Path, new_path: Path,
                   allowed_removals=(), allowed_raises=()) -> int:
-    """The down-only half of the gate: no baseline entry may go UP.
-
-    Run against the MERGE BASE's copy of the baseline, not the parent's last
-    successful run and not the previous commit on this branch — a gate that
-    judges the wrong base is worse than no gate, because it reads as one.
-    Raises and removals are governed by declared exceptions; the full
-    contract, including how a declaration is checked against the documents,
-    is `baseline.raised_entries`'s docstring.
-    """
+    # `old_path` must be the merge base's copy: a gate judging the wrong base
+    # reads as a gate. Declaration contract: `baseline.raised_entries`.
     old = read_baseline(old_path)
     new = read_baseline(new_path)
     moved = raised_entries(old, new, allowed_removals, allowed_raises)
@@ -814,21 +694,16 @@ def main(argv: list | None = None) -> int:
         try:
             collected = counter.collect_node_ids(Path(args.print_population))
         except counter.CounterError as exc:
-            # The collection pass is cheap, but a tree that cannot even be
-            # IMPORTED is a setup failure, and a traceback in a CI log is
-            # the least actionable form of saying so.
+            # A tree that cannot be imported is a setup failure; skip the traceback.
             print(f"cannot collect the test population: {exc}",
                   file=sys.stderr)
             return 2
         print("\n".join(collected))
         return 0
 
-    # The ratchet arm runs INSIDE the handler below, because a base document
-    # that is not there is a condition with an exit code rather than an
-    # exception: it used to escape as a traceback and land on rc 1 by
-    # accident, the right number for the wrong reason. The workflow's own
-    # `git cat-file` guard keeps it unreachable in practice, and
-    # reachability that rests on a shell guard rests on nothing.
+    # The ratchet arm runs inside the handler below so a missing base
+    # document gets an exit code; the workflow's `git cat-file` guard is not
+    # relied on.
     ratchet = ()
     if args.ratchet_baselines:
         ratchet = (Path(args.ratchet_baselines[0]),
@@ -851,11 +726,8 @@ def main(argv: list | None = None) -> int:
         return ratchet_check(*ratchet, args.ratchet_allow_removal,
                              args.ratchet_allow_raise) if ratchet else _compare(args)
     except MissingBaseline as exc:
-        # A missing baseline is an expected first push when a comparison was
-        # asked for, and an error when the RATCHET was: there is no
-        # comparison in that mode to shrug off, only a control that could not
-        # run. `MissingBaseline` is a `ComparisonError`, so this clause has to
-        # come first and check which mode it is in.
+        # An expected first push for a comparison, an error for the ratchet.
+        # Must precede `ComparisonError`, its base class.
         if ratchet:
             return _cannot_compare(args, str(exc))
         return _no_baseline(args)
@@ -864,7 +736,6 @@ def main(argv: list | None = None) -> int:
 
 
 def _compare(args) -> int:
-    """The whole comparison, once the arguments have been vetted."""
     recorded = None
     if args.baseline:
         recorded = read_population(read_baseline(Path(args.baseline)),
@@ -902,14 +773,12 @@ def _compare(args) -> int:
     result["envelopes"] = (recorded["entries"] if recorded is not None
                            else {})
     if recorded is not None and recorded.get("wall"):
-        # Smoke uses a multiple of the worst wall actually observed too.
         result["smoke"] = smoke_failures(_fold_wall(args.head),
                                          envelope_maxima(recorded["wall"]))
     return _verdict(args, result)
 
 
 def _fold_wall(paths) -> dict:
-    """The minimum gh-wall per node id across rounds, for the smoke gate."""
     wall = {}
     for path in paths:
         for nid, seconds in scan_instrument(Path(path))[1].items():
@@ -918,17 +787,9 @@ def _fold_wall(paths) -> dict:
 
 
 def _no_baseline(args) -> int:
-    """No committed baseline: report what was measured, and exit 0.
-
-    It still has to READ the head reports to know what it measured, and that
-    read can fail in its own right — a suite that failed produces a report
-    with no passing testcase in it. That is an error about the HEAD, not
-    about the baseline, so it is reported as one and given its own exit code
-    rather than escaping as a traceback from inside this handler: the
-    handler exists precisely so that a first push prints a report, and a
-    traceback out of it would put two stack traces in front of every green
-    first run and teach everyone to scroll past them.
-    """
+    # Reading the head reports can fail too (a failed suite has no passing
+    # testcase); that is a head error with its own exit code, not a traceback
+    # out of the handler.
     try:
         head_folded = fold_scans([scan_junit(Path(p)) for p in args.head])
         metric = _resolve_metric(args.head, "head")
@@ -951,7 +812,6 @@ def _cannot_compare(args, message: str) -> int:
 
 
 def _verdict(args, result: dict) -> int:
-    """Print the report, then decide the exit code. Every red names its why."""
     report = render(result, args.max_regression, args.base_label)
     print(report)
     if args.summary_file:
@@ -982,7 +842,6 @@ def _verdict(args, result: dict) -> int:
 
 
 def _append(path, text) -> None:
-    """Append to the summary file; never open the file the caller read."""
     with open(path, "a", encoding="utf-8") as handle:
         handle.write(text)
 

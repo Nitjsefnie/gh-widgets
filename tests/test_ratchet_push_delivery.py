@@ -1,4 +1,4 @@
-"""Execute reuse, merge, validation, installation and the git boundary."""
+"""Ratchet push delivery: reuse, merge, validation and install."""
 import json
 import os
 import re
@@ -29,7 +29,6 @@ def push_body():
 
 
 def boundaries(root):
-    """Record gh/git invocations and refuse every unmodeled operation."""
     binary = root / "bin"
     binary.mkdir()
     (binary / "gh").write_text(
@@ -93,12 +92,10 @@ def records(record_path):
 
 
 def canonical_document(document):
-    """The byte shape every fixture record shares."""
     return (json.dumps(document, sort_keys=True, indent=2) + "\n").encode()
 
 
 def speed_merge_case():
-    """Main lowers one entry's maximum; the artifact lowers another's."""
     population = {"metric": "cpu_time_ratio", "tolerance": 0.45,
                   "population": "a" * 64,
                   "entries": {"unit::a": {"min": 5.0, "max": 10.0, "n": 6},
@@ -133,10 +130,8 @@ class TestRatchetPushDelivery(unittest.TestCase):
         (root / "data").mkdir()
         target = root / "main" / record_path
         target.parent.mkdir(parents=True)
-        # All three merge inputs share one canonical shape, as the real
-        # writers produce. The base copy defaults to the OLD record —
-        # never to an edited main copy, or the merge would see main's
-        # edit as already-landed.
+        # The base copy defaults to the OLD record, never an edited main copy, or the
+        # merge would see main's edit as already landed.
         canonical_old = canonical_document(old)
         if main_bytes is None:
             main_bytes = canonical_old
@@ -197,11 +192,8 @@ class TestRatchetPushDelivery(unittest.TestCase):
 
     @REQUIRES_POSIX_SHELL
     def test_each_record_delivers_and_the_policy_scenarios_hold(self):
-        """Per record, its delivered drive; the policy scenarios once.
-
-        The policy arms are record-independent; own-record movement is
-        pinned by test_every_record_is_data... with its mutant.
-        """
+        # Policy arms are record-independent; own-record movement is pinned by
+        # test_every_record_is_data... with its mutant.
         for own in DELIVERED:
             paths = RECORDS - {own}
             with self.subTest(record=own, changed=paths):
@@ -240,14 +232,8 @@ class TestRatchetPushDelivery(unittest.TestCase):
 
     @REQUIRES_POSIX_SHELL
     def test_every_record_is_data_but_a_source_change_still_drops(self):
-        """Every records file may move under a reusable artifact.
-
-        An artifact's own record moving in the window is no exception:
-        apply-time validation still judges the candidate against fetched
-        main, so the own record moving is exactly as reusable as a
-        sibling's. The mutant subtracts the artifact's own record from
-        the records set and must drop green again.
-        """
+        # Apply-time validation judges the candidate against fetched main, so the
+        # artifact's own record moving is as reusable as a sibling's.
         response = self._comparison(["gate/speed-baseline.json"])
         result, calls, _written, _summary = self._drive(
             "gate/speed-baseline.json", response)
@@ -263,13 +249,9 @@ class TestRatchetPushDelivery(unittest.TestCase):
 
     @REQUIRES_POSIX_SHELL
     def test_a_conflicting_records_edit_drops_green(self):
-        """Same entry touched on both sides: drop, not lose.
-
-        Deliver-on-conflict mutants die on the returncode assertion via
-        the two-layer composite (conflict arm and parse check both
-        disarmed: the validator refuses, the run goes RED); the
-        single-layer fall-through is equivalent by the parse backstop.
-        """
+        # Deliver-on-conflict mutants die on the returncode assertion via the two-layer
+        # composite (conflict arm and parse check both disarmed: the validator refuses,
+        # the run goes RED); the single-layer fall-through is equivalent by the parse backstop.
         record_path, documents, _main, _merged, _read = speed_merge_case()
         main_speed = json.loads(json.dumps(documents[0]))
         main_speed["populations"]["unit-suite"]["entries"]["unit::a"]["max"] \
@@ -284,8 +266,7 @@ class TestRatchetPushDelivery(unittest.TestCase):
 
     @REQUIRES_POSIX_SHELL
     def test_an_unparseable_merged_record_drops_green(self):
-        """A clean line-merge producing unparseable JSON drops green:
-        main broke a line the artifact never touched."""
+        # Main broke a line the artifact never touched, so the clean line-merge is unparseable.
 
         record_path, documents, _main, _merged, _read = speed_merge_case()
         main_bytes = canonical_document(documents[0]).replace(
@@ -308,8 +289,6 @@ class TestRatchetPushDelivery(unittest.TestCase):
 
     @REQUIRES_POSIX_SHELL
     def test_an_unreachable_base_record_drops_green(self):
-        """No base copy of the record: drop green, name the reason."""
-
         result, calls, _written, summary = self._drive(
             "gate/speed-baseline.json",
             self._comparison({"gate/speed-baseline.json"}),
@@ -345,12 +324,11 @@ class TestRatchetPushDelivery(unittest.TestCase):
         self.assertIn(["add", "--", "gate/speed-baseline.json"], calls)
 
     def test_the_validate_step_carries_no_backtick_anywhere(self):
-        """macOS bash 3.2 mis-scans backticks inside $()+heredoc: run
-        40274260074 red every macOS delivery case at parse time."""
+        # macOS bash 3.2 mis-scans backticks inside $()+heredoc at parse time.
         self.assertNotIn("`", push_body())
 
     def test_the_validate_step_heredoc_bodies_carry_no_quote_characters(self):
-        """bash 3.2 re-scans $() bodies quote-aware: one comment apostrophe in a heredoc body red both macOS cells at parse time (run 40308278034)."""
+        # bash 3.2 re-scans $() bodies quote-aware, so one apostrophe in a heredoc body breaks parsing.
         bodies = re.findall(r"<<'PY'\n(.*?)\nPY\n", push_body(), re.S)
         self.assertTrue(bodies, "the validate step lost its heredocs")
         for heredoc in bodies:

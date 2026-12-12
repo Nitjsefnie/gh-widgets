@@ -41,8 +41,7 @@ class CloneModuleExports(unittest.TestCase):
 
 
 class BlameMethodEnvRead(unittest.TestCase):
-    """BLAME_METHOD is read at import, before configure(), so the read
-    keeps its prefixed-first order inline instead of through common.env."""
+    """BLAME_METHOD is read at import, before configure(), so it cannot go through common.env."""
 
     def fresh_method(self, env):
         with mock.patch.dict(os.environ, env):
@@ -71,14 +70,12 @@ class BlameMethodEnvRead(unittest.TestCase):
 
 
 def git(*args, cwd):
-    """Run a fixture-repository Git command without network access."""
     subprocess.run(["git", "-C", str(cwd), *args], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 @contextmanager
 def run_python_git_fixture(script, processes=None):
-    """Launch fake Git commands as real, portable Python subprocesses."""
     real_popen = subprocess.Popen
 
     def launch(command, *args, **kwargs):
@@ -96,8 +93,6 @@ def run_python_git_fixture(script, processes=None):
 
 
 class TestCQuotedPaths(unittest.TestCase):
-    """Git's default C quoting must not lose attributed lines."""
-
     def setUp(self):
         self.tmp = Path(_ghw_temp.mkdtemp(prefix="ghw-quoted-path-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -230,8 +225,6 @@ class TestGitFameFailures(unittest.TestCase):
 
 
 class TestScratchLifecycle(unittest.TestCase):
-    """Clone scratch is tracked, cleaned on signals, and aged out safely."""
-
     def setUp(self):
         self.tmp = Path(_ghw_temp.mkdtemp(prefix="ghw-scratch-lifecycle-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -241,14 +234,7 @@ class TestScratchLifecycle(unittest.TestCase):
         return [("outside/project", {"branch": "main", "head": "h1"})]
 
     def make_paused_clone_renderer(self):
-        """Build a renderer with a release-gated, deadline-bounded clone.
-
-        An interrupted run can leave its fake git shim sleeping long after
-        the harness is gone, beyond the reach of its test-finally cleanup.
-        The 600-second shim deadline is the last-resort defense when the
-        harness itself is SIGKILLed; in-process cleanup cannot run in that
-        case.
-        """
+        """The shim's 600 s deadline is the last resort when the harness is SIGKILLed and cannot clean up."""
         paths = {
             "scratch_root": self.tmp / "scratch",
             "mirror_root": self.tmp / "mirrors",
@@ -354,7 +340,6 @@ class TestScratchLifecycle(unittest.TestCase):
         return driver, env, paths
 
     def run_fake_git_with_clock(self, lifetime):
-        """Execute the generated shim with a monotonic clock that advances on sleep."""
         _driver, env, paths = self.make_paused_clone_renderer()
         env["GHW_FAKE_GIT_MAX_LIFE"] = str(lifetime)
         fake_git = paths["bin_dir"] / "git"
@@ -832,8 +817,6 @@ class TestScratchLifecycle(unittest.TestCase):
 
 
 class TestBoundedGitOutput(unittest.TestCase):
-    """Git stdout capture and clone fan-out have explicit ceilings."""
-
     def setUp(self):
         self.tmp = Path(_ghw_temp.mkdtemp(prefix="ghw-bounded-git-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)

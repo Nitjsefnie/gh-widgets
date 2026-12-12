@@ -1,18 +1,4 @@
-"""Tests for the test-speed comparator.
-
-This file is part of the stdlib unittest suite so its gate's own tests run in
-the gate that measures coverage. The suite runner is unittest, and the speed
-gate counts deterministic statement counts while scripts/ci/counter.py writes
-its own JUnit output. The speed job installs requirements/test.txt because
-unittest discovery imports the full suite; this file itself still uses only
-the standard library.
-
-The comparator is a gate, so its own failure modes matter more than most
-code here: a false red teaches people to ignore it, and a false green
-means the gate is decorative. The cases below are exactly the ways it
-could be wrong — added tests, removed tests, flaky rounds, non-passing
-testcases — plus the arithmetic.
-"""
+"""Tests for the test-speed comparator."""
 from __future__ import annotations
 
 import contextlib
@@ -32,7 +18,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _set_raw_parts(report: Path, raw="8", calibration="2") -> None:
-    """Set the net-folding raw parts on the case, the attributes the slope comparison reads."""
     tree = ET.parse(report)
     case = next(tree.iter("testcase"), None)
     assert case is not None
@@ -42,11 +27,7 @@ def _set_raw_parts(report: Path, raw="8", calibration="2") -> None:
 
 
 def _load():
-    """Import scripts/ci/compare_counters.py by path.
-
-    scripts/ci is not a package and deliberately has no __init__.py — it
-    holds standalone CI entry points, not an importable library.
-    """
+    # scripts/ci is deliberately not a package: standalone CI entry points.
     path = REPO_ROOT / "scripts" / "ci" / "compare_counters.py"
     spec = importlib.util.spec_from_file_location("compare_counters", path)
     assert spec and spec.loader
@@ -60,7 +41,6 @@ cd = _load()
 
 
 def write_junit(path: Path, cases: dict, not_passed: dict | None = None) -> Path:
-    """Minimal but real pytest --junitxml output."""
     not_passed = not_passed or {}
     parts = ['<?xml version="1.0" encoding="utf-8"?>', "<testsuites><testsuite>"]
     for nid, seconds in cases.items():
@@ -171,7 +151,6 @@ class TestComparator(unittest.TestCase):
         self.assertEqual(set(cd.fold_rounds([str(a), str(b)])), {"m::t"})
 
     def test_added_tests_cannot_trip_the_gate(self):
-        """The whole reason this compares an intersection."""
         base = {"m::a": 1.0, "m::b": 1.0}
         head = {"m::a": 1.0, "m::b": 1.0, "m::brand_new": 50.0}
 
@@ -279,12 +258,8 @@ class TestComparator(unittest.TestCase):
         self.assertNotIn("REGRESSION", text)
 
     def test_render_disclaims_the_per_test_table(self):
-        """The table misleads without this, and that is measured, not assumed.
-
-        Two runs of identical code moved individual tests by up to +370% while
-        the total moved 1.7%; a reader who takes a row as a regression is
-        reading noise.
-        """
+        # Measured: two runs of identical code moved single tests by up to
+        # +370% while the total moved 1.7%.
         result = cd.compare({"m::a": 1.0, "m::b": 1.0}, {"m::a": 1.0, "m::b": 1.4})
 
         text = cd.render(result, 0.30, "v1.0.0")
@@ -374,15 +349,11 @@ class TestComparator(unittest.TestCase):
                     self.assertIn(str(path), errors.getvalue())
 
 
-# The closed-population gate: permissive mode is this tool's default
-# behaviour and several of the tests above pin it. These pin the other
-# mode, where the population is declared, so measuring fewer things than
-# declared is a failure rather than a quiet, green, one-program-shorter
-# comparison.
+# Closed-population mode: measuring fewer things than declared is a failure,
+# not a quiet green comparison. Permissive mode is the default.
 
 
 def verify(scans, base_folded, require=(), allow=()):
-    """verify_population with the head fold done the way main() does it."""
     return cd.verify_population(scans, base_folded, cd.fold_scans(scans),
                                 list(require), list(allow))
 
@@ -420,7 +391,6 @@ class TestVerifyPopulation(unittest.TestCase):
         self.tmp_path = Path(stack.enter_context(_ghw_temp.tempdir()))
 
     def test_no_flags_leaves_removals_permissive(self):
-        """With no flags the unit-suite comparison stays permissive about removals."""
         scans = [cd.scan_junit(write_junit(
             self.tmp_path / "h.xml", {"m::a": 1.0, "m::gone": 9.0}))]
 
@@ -442,7 +412,6 @@ class TestVerifyPopulation(unittest.TestCase):
         self.assertIn("absent from all 1 head report(s)", message)
 
     def test_required_name_skipped_in_one_round_is_an_error(self):
-        """Skipping is a different fault from absence, and is reported so."""
         base = write_junit(self.tmp_path / "base.xml", {"e2e::a": 1.0})
         r1 = write_junit(self.tmp_path / "r1.xml", {"e2e::a": 1.0, "e2e::b": 2.0})
         r2 = write_junit(self.tmp_path / "r2.xml", {"e2e::a": 1.0, "e2e::b": 2.0},
@@ -459,12 +428,7 @@ class TestVerifyPopulation(unittest.TestCase):
                       message)
 
     def test_required_name_missing_from_one_round_only_names_that_round(self):
-        """The mixed branch: absent somewhere, not-passing somewhere else.
-
-        A required name present-and-passing in round 1 and absent from round 2
-        is a real failure, and the sentence must not also claim round 1 failed:
-        a gate message must not misreport a passing round.
-        """
+        # Round 1 passed, so the message must not claim round 1 failed.
         base = write_junit(self.tmp_path / "base.xml", {"e2e::a": 1.0})
         r1 = write_junit(self.tmp_path / "r1.xml", {"e2e::a": 1.0, "e2e::b": 2.0})
         r2 = write_junit(self.tmp_path / "r2.xml", {"e2e::a": 1.0})
@@ -479,7 +443,6 @@ class TestVerifyPopulation(unittest.TestCase):
         self.assertNotIn("did not pass", message)
 
     def test_required_name_absent_and_skipped_names_both_rounds(self):
-        """One round absent, one round skipped: each is reported as itself."""
         base = write_junit(self.tmp_path / "base.xml", {"e2e::a": 1.0})
         r1 = write_junit(self.tmp_path / "r1.xml", {"e2e::a": 1.0, "e2e::b": 2.0},
                          not_passed={"e2e::b": "skipped"})
@@ -502,7 +465,6 @@ class TestVerifyPopulation(unittest.TestCase):
         verify(scans, cd.fold_rounds([base]), ["e2e::a", "e2e::b"])
 
     def test_baseline_only_removal_is_an_error_in_closed_set_mode(self):
-        """The deleted-testcase variant: nothing in the head report says skip."""
         base = write_junit(self.tmp_path / "base.xml", {"e2e::a": 1.0, "e2e::b": 2.0})
         head = write_junit(self.tmp_path / "head.xml", {"e2e::a": 1.0})
         scans = [cd.scan_junit(head)]
@@ -522,7 +484,6 @@ class TestVerifyPopulation(unittest.TestCase):
         verify(scans, cd.fold_rounds([base]), ["e2e::a"], ["e2e::b"])
 
     def test_allow_removal_alone_still_closes_the_set(self):
-        """Either flag turns on closed-set mode; that is what the docs say."""
         base = write_junit(self.tmp_path / "base.xml", {"e2e::a": 1.0, "e2e::b": 2.0})
         head = write_junit(self.tmp_path / "head.xml", {"e2e::a": 1.0})
         scans = [cd.scan_junit(head)]
@@ -543,7 +504,6 @@ class TestVerifyPopulation(unittest.TestCase):
             cd.fold_scans([])
 
     def test_main_writes_a_comparison_error_to_the_summary_file(self):
-        """A red gate with an empty job summary is one nobody can act on."""
         base = write_junit(self.tmp_path / "base.xml", {"e2e::a": 1.0, "e2e::b": 2.0})
         head = write_junit(self.tmp_path / "head.xml", {"e2e::a": 1.0})
         summary = self.tmp_path / "summary.md"

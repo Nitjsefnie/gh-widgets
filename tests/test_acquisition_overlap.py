@@ -24,8 +24,6 @@ def _profile_kind(query):
 
 
 class DelayedAPI(CountingAPI):
-    """Count real client attempts with fixed transport latency."""
-
     def __init__(self):
         super().__init__()
         self.lock = threading.Lock()
@@ -46,7 +44,6 @@ class DelayedAPI(CountingAPI):
                 self.spans.append((json.loads(request.data)['query'], start, time.monotonic()))
 
     def report(self, timing, kind=_profile_kind):
-        """Every request's kind, start offset and duration, for a failure message."""
         origin = min((start for _, start, _ in self.spans), default=0)
         rows = [f"{kind(query)} +{start - origin:.3f}s {end - start:.3f}s"
                 for query, start, end in sorted(self.spans, key=lambda span: span[1])]
@@ -55,7 +52,6 @@ class DelayedAPI(CountingAPI):
 
 class AcquisitionOverlap(unittest.TestCase):
     def test_profile_independent_walks_overlap_without_adding_requests(self):
-        # Org/repo/extra-org walks, calendar and authored PR/issues are independent.
         api = DelayedAPI()
         with _ghw_temp.tempdir() as td, \
                 mock.patch.dict(os.environ, {"GH_WIDGETS_SHARE_DIR": "", "GH_EXTRA_ORGS": ""}), \
@@ -77,9 +73,8 @@ class AcquisitionOverlap(unittest.TestCase):
         self.assertEqual(user["login"], "me")
         self.assertIsNone(fallback)
         self.assertEqual(api.peak, 2, observed)
-        # Overlap is read off the stub's own request intervals, never a wall-clock
-        # sum: a runner stall delays both sides alike, while sequential
-        # acquisition leaves no authored request inside a walk or calendar one.
+        # Overlap is read off the stub's request intervals, never a wall-clock sum: a
+        # runner stall delays both sides alike.
         own = [(start, end) for query, start, end in api.spans if _profile_kind(query) != 'authored']
         overlapping = [(start, end) for query, start, end in api.spans
                        if _profile_kind(query) == 'authored'
@@ -91,9 +86,8 @@ class AcquisitionOverlap(unittest.TestCase):
         self.assertGreater(float(concurrent[1]), 0, observed)
 
     def test_profile_org_and_repo_walks_are_in_flight_together(self):
-        # Driven alone, because in the full profile run above the authored fetch
-        # holds the second request slot when the walks start, so the org and repo
-        # walks run apart there even when they are submitted together.
+        # Driven alone: in the full profile run the authored fetch holds the second
+        # request slot when the walks start, so they run apart there.
         api = DelayedAPI()
         with mock.patch.dict(os.environ, {"GH_WIDGETS_GH_EXTRA_ORGS": ""}), \
                 mock.patch("urllib.request.urlopen", api):
@@ -124,9 +118,8 @@ class AcquisitionOverlap(unittest.TestCase):
         self.assertEqual(set(totals), set(repos))
         self.assertEqual(sum(api.counts.values()), 3, observed)
         self.assertEqual(api.peak, 2, observed)
-        # Three independent groups under the cap of two need two rounds, so two
-        # requests share an interval; read that off the stub's spans, never a
-        # wall-clock sum, which a runner stall outside the requests can break.
+        # Three groups under the cap of two need two rounds, so two requests share an
+        # interval; read it off the spans, never a wall-clock sum a runner stall can break.
         spans = sorted((start, end) for _, start, end in api.spans)
         self.assertTrue(any(start < other_end and other_start < end
                             for i, (start, end) in enumerate(spans)

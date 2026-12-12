@@ -1,73 +1,5 @@
 #!/usr/bin/env python3
-"""
-gh-widgets — render the self-hosted "External Impact" SVG.
-
-Writes ONE SVG to GH_WIDGETS_OUT_DIR:
-  impact.svg    three ranked tables (top 5 external repos each) of your
-                contribution to repos outside my own account and orgs:
-                pull requests (my merged / all merged), issues (my
-                maintainer-accepted / all issues) and live code (your
-                surviving default-branch lines / all lines, via git blame).
-                Each repo is ranked by an impact score:
-                WilsonLowerBound(our/total, z=2.58) * our**gamma with
-                gamma 1.0 (PRs), 1.75 (issues), 0.5 (live code).
-                PRs/issues decay from acceptance (7-day half-life, 0.05
-                floor); live code does not. Scores are renormalised so the
-                strongest row in each section reads 10.00.
-
-Configuration (env vars or CLI flags, in that order of precedence):
-  GH_WIDGETS_GH_USER  (required) GitHub username
-  GH_TOKEN    (required) Personal access token with `public_repo`. `read:user`
-              is NOT needed: identity comes from login + databaseId + orgs,
-              never the email field (which that scope gates).
-              (or --token-file / GH_WIDGETS_GH_TOKEN_FILE)
-  GH_WIDGETS_OUT_DIR  where to write the SVG (default: ./widgets)
-  GH_WIDGETS_CACHE_FILE  JSON cache of immutable data
-              (default: /var/lib/gh-widgets/impact-cache.json)
-  GH_WIDGETS_THEME  tokyonight (default) | catppuccin | gruvbox | github-dark
-
-  GH_WIDGETS_GH_EXTRA_INSIDERS  extra owner logins that are ours (comma-sep)
-  GH_WIDGETS_GH_EXTRA_EMAILS  extra commit-author addresses that are ours
-  GH_WIDGETS_BLAME_METHOD       targeted (default) | fame | both  — CLAUDE.md
-  GH_WIDGETS_CLONE_LOOKAHEAD    repos cloned ahead of blame  (default 3)
-  GH_WIDGETS_DEBUG_TIMING  per-phase timing (default off)
-  GH_WIDGETS_IMPACT_Z           Wilson lower-bound z   (default 2.58)
-  GH_WIDGETS_IMPACT_PR_GAMMA    volume exponent, PRs   (default 1.0)
-  GH_WIDGETS_IMPACT_ISSUE_GAMMA volume exponent, issues (default 1.75)
-  GH_WIDGETS_IMPACT_LOC_GAMMA   volume exponent, live code (default 0.5)
-  GH_WIDGETS_IMPACT_COUNT_BOT_PRS  include bot PRs in totals (default 0)
-
-Who counts as "us" is DERIVED from the token's own account (login, databaseId,
-orgs) rather than hardcoded, so joining an org needs no code change. The two
-GH_EXTRA_* vars can only ADD to the derived sets — an override would let a
-stale value silently reintroduce the drift that derivation removes. Line
-ownership is an EXACT match against the account's noreply addresses: in a
-third-party repo the commit-author email is attacker-controllable, so a
-substring test there would be wrong in kind.
-
-  --resync    discard the cache and refetch/re-blame everything (wired to run
-              weekly, so no correctness claim rests permanently on MERGED
-              being one-way or on a line count surviving force-pushes)
-
-The SVG is a static file — serve it from any web server with
-`Cache-Control: must-revalidate` or similar, and embed by URL.
-
-Designed to fail gracefully, same contract as render.py: MERGED PRs are
-immutable, so they are cached keyed by id and only the mutable slice
-(OPEN/CLOSED PRs) is refetched each run — a previously live PR now absent
-from that slice has merged and moves to the frozen half. Issues can be
-REOPENED, so they are never incrementally cached: all authored issues are
-re-paged every run (they sit in the cache only as a stale-fallback
-snapshot). Live-line counts are cached per repo keyed by the default
-branch's HEAD oid; a batched GraphQL query refreshes every external repo's
-oid + PR/issue totals each run, and only repos whose oid moved (or that
-have no count yet) are re-cloned and re-blamed. A run whose fetches still
-fail renders from the cache, stamps the cache timestamp on the card, and
-exits 0; with no cache to fall back on it exits non-zero and the existing
-SVG keeps serving.
-
-Deps: Python stdlib + the `git` CLI + git-fame (pip) for the blame pass. Requires Python 3.9+.
-"""
+"""gh-widgets: render the self-hosted "External Impact" SVG."""
 import argparse
 import importlib.util
 import math
@@ -81,7 +13,6 @@ from pathlib import Path
 
 
 def _load_common():
-    """Load ghwidgets_common.py from beside this script — see render.py."""
     path = Path(__file__).resolve().with_name("ghwidgets_common.py")
     if not path.exists():
         raise SystemExit(
@@ -97,6 +28,7 @@ def _load_common():
 
 common = _load_common()
 
+# GH_TOKEN needs `public_repo`; `read:user` is not needed since identity comes from login, databaseId and orgs.
 REQUIRED_COMMON = 20
 common.check_version(REQUIRED_COMMON)
 
@@ -107,7 +39,7 @@ DECAY_GRACE_DAYS = 0.0
 DECAY_HALF_LIFE_DAYS = 7.0
 DECAY_FLOOR = 0.05
 ImpactRow = namedtuple("ImpactRow", "score base share ours total repo")
-# Re-exported so call sites stay short and patchable, same as render.py.
+# Re-exported so call sites stay short and patchable.
 FONT = common.FONT
 THEMES = common.THEMES
 gql = common.gql
@@ -119,13 +51,6 @@ stamp_cache_notice = common.stamp_cache_notice
 
 
 def metric_knobs():
-    """The ranking knobs, read from the environment at call time.
-
-    Defaults are the values validated when the metric was designed; they are
-    configurable so a run can be re-scored without editing source, NOT because
-    they are expected to change. An unparseable value aborts the run rather
-    than silently reverting to the default — see common.env_float.
-    """
     return {
         "z":           common.env_float("GH_WIDGETS_IMPACT_Z", 2.58),
         "pr_gamma":    common.env_float("GH_WIDGETS_IMPACT_PR_GAMMA", 1.0),
@@ -135,7 +60,6 @@ def metric_knobs():
 
 
 def count_bot_prs():
-    """Opt in to the unfiltered denominator; reject misspelled switches."""
     name = "GH_WIDGETS_IMPACT_COUNT_BOT_PRS"
     value = os.environ.get(name, "")
     if value not in ("", "0", "1"):
@@ -145,14 +69,12 @@ def count_bot_prs():
 
 # Validating entry point: the out-of-repo /root/oss-contrib/scripts/impact-picks.py depends on this check; removing it or switching to common.load_cache changes that consumer's behavior.
 def load_cache(path):
-    """Read the JSON cache, checked against THIS script's schema version."""
     cache = common.load_cache(path, CACHE_VERSION)
     common.validate_cache_shape(cache)
     return cache
 
 
 def cache_complete(cache):
-    """The durability fallback can render only if every input is cached."""
     if not all(k in cache for k in ("fetched_at", "prs", "issues", "totals", "ourloc")):
         return False
     # An older cache cannot supply the default human-only denominator.
@@ -164,23 +86,17 @@ PR_QUERY = common.PR_QUERY
 
 
 def fetch_pull_requests(token, login, cached_prs=None, max_pages=1000):
-    """Thin wrapper over the shared implementation, passing THIS module's
-    `gql` so a test patch of it still intercepts the calls."""
+    # Passes this module's `gql` so a test patch of it still intercepts the calls.
     return common.fetch_pull_requests(token, login, cached_prs, max_pages,
                                       gql_fn=gql)
 
 
 def fetch_issues(token, login, max_pages=1000):
-    """Thin wrapper over the shared implementation — see fetch_pull_requests."""
     return common.fetch_issues(token, login, max_pages, gql_fn=gql)
 
 
 def fetch_repo_totals(token, repos):
-    """Batched per-repo live totals + default-branch HEAD oid, one query per
-    15 repos. The issue/merged-PR totals are live counts and are refetched
-    every run; the defaultBranchRef oid rides along in the same query so
-    the LOC cache check is free. Returns
-    {repo: {issues, merged_prs, branch, head}} for public_now's repos."""
+    # The defaultBranchRef oid rides in the same query, so the LOC cache check is free.
     nodes = common.share.public_now(
         token, repos, gql, common.timing_sleep,
         "defaultBranchRef{ name target{ oid } } issues{totalCount} pullRequests(states:MERGED){totalCount}",
@@ -220,11 +136,8 @@ query($query: String!, $cursor: String) {
 
 
 def fetch_bot_pr_counts(token, totals, prior=None):
-    """Reuse anchored counts; search new merges and recount on count mismatch.
-
-    Unchanged totals cost no requests. Missing anchors and count drops walk
-    the whole connection, also reconciling deleted authors and transfers.
-    """
+    # Unchanged totals cost no requests. Missing anchors and count drops walk the
+    # whole connection, which also reconciles deleted authors and transfers.
     def walk(repo, waterline=""):
         owner, name = repo.split("/", 1)
         cursor, seen, bots, kept, newest = None, {None}, 0, 0, waterline
@@ -283,7 +196,6 @@ def fetch_bot_pr_counts(token, totals, prior=None):
 
 
 def _load_loc_module():
-    """Load the sibling live-code implementation beside this entry point."""
     path = Path(__file__).resolve().with_name("impact_loc.py")
     if not path.exists():
         raise SystemExit(
@@ -300,9 +212,8 @@ def _load_loc_module():
 _LOC_MODULE = _load_loc_module()
 _LOC_MODULE.configure(common)
 
-# Compatibility exports: the public renderer module keeps the live-code names
-# importable from it. The small wrappers pass the entry-point aliases through
-# so tests and callers can patch them.
+# Compatibility exports: live-code names stay importable from here, and the wrappers
+# below route through this module's aliases so tests and callers can patch them.
 DEBUG_TIMING = _LOC_MODULE.DEBUG_TIMING
 _TIMINGS = getattr(_LOC_MODULE, "_TIMINGS")
 _PHASES = getattr(_LOC_MODULE, "_PHASES")
@@ -310,8 +221,6 @@ _T0 = getattr(_LOC_MODULE, "_T0")
 BLAME_METHOD = _LOC_MODULE.BLAME_METHOD
 _DISAGREEMENTS = getattr(_LOC_MODULE, "_DISAGREEMENTS")
 
-# Keep the incidental module exports as well; callers should not need to
-# know which implementation module owns them.
 contextlib = _LOC_MODULE.contextlib
 shutil = _LOC_MODULE.shutil
 subprocess = _LOC_MODULE.subprocess
@@ -331,7 +240,6 @@ clone_lookahead = _LOC_MODULE.clone_lookahead
 
 
 def _sync_loc_state():
-    """Keep mutable compatibility globals aligned with the split module."""
     _LOC_MODULE.configure(common)
     setattr(_LOC_MODULE, "DEBUG_TIMING", DEBUG_TIMING)
     setattr(_LOC_MODULE, "BLAME_METHOD", BLAME_METHOD)
@@ -342,43 +250,33 @@ def _sync_loc_state():
 
 
 def timed_phase(name):
-    """Keep the original timing context-manager entry point."""
     _sync_loc_state()
     return _LOC_MODULE.timed_phase(name)
 
 
 def _record_timing(repo, clone_s, fame_s, total, wait_s=0.0):
-    """Keep the original timing hook entry point."""
     _sync_loc_state()
     return getattr(_LOC_MODULE, "_record_timing")(
         repo, clone_s, fame_s, total, wait_s)
 
 
 def print_timing_summary():
-    """Keep the original timing-summary entry point."""
     _sync_loc_state()
     return _LOC_MODULE.print_timing_summary()
 
 
 def counts_for(repo, dest, emails, clone_s=0.0, wait_s=0.0):
-    """Keep the original configured-blame entry point."""
     _sync_loc_state()
     return _LOC_MODULE.counts_for(repo, dest, emails, clone_s, wait_s)
 
 
 def print_method_comparison():
-    """Keep the original method-comparison entry point."""
     _sync_loc_state()
     return _LOC_MODULE.print_method_comparison()
 
 
 def check_method_agreement():
-    """Fail the run when `both` finds the two counting methods disagreeing.
-
-    The fast path under-reports SILENTLY when it is wrong, so the audit that
-    certifies it cannot leave its verdict in a log: the process exit code is
-    the only signal a scheduled run reliably surfaces.
-    """
+    # The fast path under-reports silently when wrong; the exit code is the only signal a scheduled run surfaces.
     disagreed = print_method_comparison()
     if disagreed:
         raise SystemExit(f"error: targeted disagreed with git-fame on "
@@ -386,14 +284,12 @@ def check_method_agreement():
 
 
 def prefetched_clones(moved, depth=None):
-    """Keep the original patchable prefetch entry point."""
     _sync_loc_state()
     return _LOC_MODULE.prefetched_clones(
         moved, depth, clone_fn=clone_repo, lookahead_fn=clone_lookahead)
 
 
 def blame_moved(moved, ourloc, emails):
-    """Keep the original patchable blame-loop entry point."""
     _sync_loc_state()
     return _LOC_MODULE.blame_moved(
         moved, ourloc, emails, prefetch_fn=prefetched_clones,
@@ -401,7 +297,6 @@ def blame_moved(moved, ourloc, emails):
 
 
 def update_loc(candidate_repos, totals, cached_ourloc, resync, emails):
-    """Keep the original live-line refresh entry point."""
     _sync_loc_state()
     return _LOC_MODULE.update_loc(
         candidate_repos, totals, cached_ourloc, resync, emails,
@@ -417,7 +312,6 @@ def wilson(w, n, z):
 
 
 def contribution_freshness(stamps, now):
-    """Mean bounded weight; missing or malformed dates fail loudly."""
     def weight(stamp):
         if not stamp:
             raise ValueError("impact timestamp is missing")
@@ -438,8 +332,7 @@ def contribution_freshness(stamps, now):
 
 
 def impact_rows(our_counts, total_of, gamma, z, freshness_of=None):
-    """Rank repos by decayed WilsonLowerBound(our/total, z) * our**gamma.
-    Rows retain their undecayed base so normalisation cannot hide decay."""
+    # Rows keep their undecayed base so normalisation cannot hide decay.
     rows = []
     for repo, w in our_counts.items():
         n = total_of(repo)
@@ -545,7 +438,6 @@ def render_impact(C, pr_rows, issue_rows, loc_rows, top_n=TOP_N):
 
 
 def positive_int(raw):
-    """A row count argparse can validate: whole, and at least one."""
     try:
         value = int(raw)
     except ValueError:
@@ -595,19 +487,10 @@ def parse_args():
 
 
 def fetch_all(token, user, cache, resync):  # pylint: disable=too-many-locals
-    """Fetch every input the impact card needs. Returns
-    (insiders, prs, prs_by_id, issues, totals, ourloc).
-
-    Six acquisitions, not one: each is wrapped in `common.acquisition` so the
-    caller's fallback line can name the one that raised rather than this
-    function, which is what the line can only do when the failure came from
-    outside all six.
-    """
+    # Each of the six acquisitions is wrapped in `common.acquisition` so the caller's fallback line names the one that raised.
     with timed_phase("load_share"):
         shared = common.share.load(user)
-    # Identity first: everything downstream depends on knowing who we are
-    # and which owners are insiders. Derived from the token's own account,
-    # so administering an org needs no config change.
+    # Identity is derived from the token's own account, so joining an org needs no config change.
     if shared is not None:
         identity = shared["identity"]
         me = common.Identity(identity["login"], identity["databaseId"],
@@ -639,15 +522,13 @@ def fetch_all(token, user, cache, resync):  # pylint: disable=too-many-locals
         ourloc = update_loc(merged_repos, totals,
                             {} if resync else cache.get("ourloc") or {},
                             resync, me.emails)
-    # update_loc keeps cached counts; none outside the totals.
+    # update_loc keeps cached counts, so drop those for repos outside the totals.
     ourloc = {repo: entry for repo, entry in ourloc.items() if repo in totals}
     return insiders, prs, prs_by_id, issues, totals, ourloc
 
 
 def write_card(C, out, prs, issues, totals, ourloc, insiders, stale,
                top_n=TOP_N):
-    """Render impact.svg from the inputs and write it, stamping the cache
-    fetch time when stale. Returns the three section row lists."""
     knobs = metric_knobs()
     pr_rows = pr_table(prs, totals, insiders, knobs)
     issue_rows = issue_table(issues, totals, insiders, knobs)
@@ -662,11 +543,6 @@ def write_card(C, out, prs, issues, totals, ourloc, insiders, stale,
 
 
 def print_summary(out, rows, fallback):
-    """The run's one-line summary: what was rendered, and from where.
-
-    `rows` is write_card's (pr_rows, issue_rows, loc_rows). The wording lives
-    here, so main() holds the run's data rather than its wording.
-    """
     if fallback:
         print(f"fetch failed at {fallback.phase}: {fallback.message}; rendered "
               f"{out}/impact.svg from cache (fetched_at={fallback.fetched_at})")
@@ -676,15 +552,11 @@ def print_summary(out, rows, fallback):
               f"loc repos={len(rows[2])})")
 
 
-# The run's own orchestration: argument handling, the fetch-or-fallback
-# decision, the card write, and handing both to print_summary.
 @common.timed_run('render-impact')
 def main():
     args, token = parse_args()
     count_bot_prs()
-    # Say which method ran, every run. The git-fame guard line is the health
-    # check while git-fame does the counting; under `targeted` it never runs,
-    # so its absence has to mean "not used" rather than "guard broken".
+    # Printed every run so a missing git-fame guard line means "not used" under `targeted`, not "guard broken".
     print(f"blame-method: {BLAME_METHOD}", flush=True)
     if BLAME_METHOD in ("fame", "both"):
         check_git_fame()
@@ -700,26 +572,20 @@ def main():
         insiders, prs, prs_by_id, issues, totals, ourloc = fetch_all(
             token, args.user, cache, args.resync)
     except Exception as exc:
-        # Durability layer: a failed fetch (after gql's retries) renders from
-        # cache and exits 0 — but only with a complete cache. Without one,
-        # exiting non-zero is still correct.
+        # A failed fetch renders from cache and exits 0, but only with a complete cache.
         if not cache_complete(cache):
-            # Nothing here will carry the name, so drop the label.
+            # Nothing will carry the label, so drop it.
             common.take_last_acquisition()
             raise
-        # fetch_all is six acquisitions; the label the failing one left
-        # behind names it. `fetch_all` itself is the honest name when the
-        # failure came from outside all six.
+        # "fetch_all" names a failure from outside all six acquisitions.
         fallback = common.CacheFallback(
             cache["fetched_at"], common.take_last_acquisition() or "fetch_all", exc)
         prs = list(cache["prs"].values())
         issues = cache["issues"]
         totals = cache["totals"]
         ourloc = cache["ourloc"]
-        # Identity is cached alongside the data precisely so this path does
-        # not need the network. A cache written before identity was cached
-        # degrades to "the account itself", which can over-report externals
-        # for one render; the next successful run repairs it.
+        # A cache written before identity was cached falls back to the account itself,
+        # which can over-report externals for one render.
         insiders = (frozenset(cache["insiders"]) if cache.get("insiders")
                     else common.insider_set(args.user, []))
     else:
@@ -738,8 +604,7 @@ def main():
                       fallback.fetched_at if fallback else None, args.top)
     print_summary(out, rows, fallback)
     print_timing_summary()
-    # Last, so a disagreement still leaves the full report and the timings in
-    # the log it fails out of.
+    # Last, so a disagreement still leaves the full report in the log.
     check_method_agreement()
 
 

@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Conditional-GET store tests: per-URL ETag reuse, counts, and degrades.
-
-    python3 -m unittest discover -v
-
-No network; the only files touched live in a TemporaryDirectory.
-"""
+"""Conditional-GET store tests: per-URL ETag reuse, counts, and degrades."""
 import contextlib
 import importlib.util
 import io
@@ -58,19 +53,13 @@ def not_modified(url):
 
 
 def sent_headers(request):
-    """What urllib actually puts on the wire: both header maps merged."""
+    # urllib keeps some headers in unredirected_hdrs; the wire carries both maps.
     merged = dict(request.headers)
     merged.update(request.unredirected_hdrs)
     return merged
 
 
 class FakeGitHub:
-    """One ETag per URL: an equal If-None-Match draws a 304, else a 200.
-
-    Bodies and links are keyed by the path part of the URL; the ETag is the
-    URL in quotes, so each case can assert the exact header a request sent.
-    """
-
     def __init__(self, bodies, links=None):
         self.bodies = bodies
         self.links = links or {}
@@ -97,8 +86,6 @@ class FakeGitHub:
 
 
 class StoreContract(unittest.TestCase):
-    """RestCache entries, conditional_get, and the save degrade contract."""
-
     def setUp(self):
         # pylint: disable=consider-using-with
         self.directory = _ghw_temp.tempdir(prefix='ghw-rest-cache-')
@@ -106,7 +93,6 @@ class StoreContract(unittest.TestCase):
         self.path = Path(self.directory.name) / 'rest-cache.json'
 
     def fetch(self, served):
-        """Drive popularity.rest with a recorded urlopen double."""
         served = iter(served)
         seen = []
 
@@ -218,9 +204,7 @@ class StoreContract(unittest.TestCase):
         self.assertIn('warning: could not save REST cache', stderr.getvalue())
 
     def test_a_body_that_is_not_json_degrades_to_a_full_fetch(self):
-        # A stored body that loads as text but never parsed as JSON would
-        # poison every later run: the entry is refused, so the next request
-        # goes out bare and a fresh 200 replaces the bad body.
+        # A stored body that never parsed as JSON would poison every later run, so the entry is refused.
         self.path.write_text(json.dumps({
             'version': 1, API + '/user': {
                 'etag': '"etag-1"', 'body': '{not json', 'link': ''}}),
@@ -242,8 +226,7 @@ class StoreContract(unittest.TestCase):
         seeded = json.loads(self.path.read_text(encoding='utf-8'))
         self.assertEqual(sorted(seeded), [API + '/a', API + '/b', 'version'])
 
-        # A run that visits only /a rewrites the file without /b: idle URLs
-        # drop out at save time instead of accumulating.
+        # Idle URLs drop out at save time instead of accumulating.
         second = ghwidgets_cache.RestCache(self.path)
         self.assertIsNotNone(second.entry(API + '/a'))
         second.save()
@@ -258,8 +241,6 @@ class StoreContract(unittest.TestCase):
 
 
 class PopularityRuns(unittest.TestCase):
-    """The renderer end to end: counts line, env-unset identity, 304 savings."""
-
     def setUp(self):
         # pylint: disable=consider-using-with
         self.directory = _ghw_temp.tempdir(prefix='ghw-rest-cache-')
@@ -303,8 +284,7 @@ class PopularityRuns(unittest.TestCase):
             second_out, second_svg = self.run_main(github)
             self.assertIn('rest-cache: requests=3 not-modified=3', second_out)
         self.assertEqual(first_svg, second_svg)
-        # /user and /user/memberships/orgs stay outside the store: private-shaped bodies
-        # are never persisted, and only public listings go conditional.
+        # Private-shaped bodies are never persisted: only public listings go conditional.
         cold = [(path, None) for path in self.single_repo_bodies()]
         warm = [('/user', None), ('/user/memberships/orgs?per_page=100', None)]
         warm += [(path, f'"{API}{path}"') for path in (

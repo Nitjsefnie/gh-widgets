@@ -15,7 +15,6 @@ import ghwidgets_cache
 import ghwidgets_data as data
 from tests import _ghw_temp
 
-# These tests intentionally exercise the private snapshot boundary helpers.
 # pylint: disable=protected-access
 
 
@@ -49,8 +48,7 @@ def pull_request_node(**overrides):
         mergedAt="2026-01-04T00:00:00Z",
         merged=True,
     )
-    # PullRequest does not expose the Issue `stateReason` field in the
-    # production query.
+    # The production query has no `stateReason` on PullRequest.
     node.pop("stateReason")
     node.update(overrides)
     return node
@@ -123,8 +121,6 @@ def snapshot(**overrides):
 
 
 class HostileDict(dict):
-    """A dict subclass that hides an extra field from ordinary iteration."""
-
     def __iter__(self):
         return iter(("login",))
 
@@ -133,8 +129,6 @@ class HostileDict(dict):
 
 
 class HostileList(list):
-    """A list subclass that hides its contents from ordinary iteration."""
-
     def __iter__(self):
         return iter(())
 
@@ -368,8 +362,7 @@ class AuthoredSnapshot(unittest.TestCase):
                 }}}
             raise AssertionError("unexpected GraphQL query")
 
-        # The high-level producer receives all inputs explicitly. It must not
-        # pull additive insider/email configuration from the environment.
+        # The producer must not read insider/email configuration from the environment.
         with mock.patch.object(
                 data.ghwidgets_common, "env_list",
                 side_effect=AssertionError("environment must not be read")):
@@ -664,11 +657,7 @@ class SnapshotValidation(unittest.TestCase):
 
 
 class DocumentedIssueStateMatrix(unittest.TestCase):
-    """Every cell CLAUDE.md and README.md publish, pinned to the validator.
-
-    The prose is the contract a pinned consumer reads; these cases fail the
-    moment it and `_validate_item` disagree, in either direction.
-    """
+    """Every cell CLAUDE.md and README.md publish, pinned to `_validate_item`."""
 
     def accepted(self, **overrides):
         value = snapshot(issues=[issue_record(**overrides)])
@@ -690,10 +679,7 @@ class DocumentedIssueStateMatrix(unittest.TestCase):
                 self.rejected(state="OPEN", closed_at=None, state_reason=reason)
 
     def test_open_issue_rejects_a_close_timestamp(self):
-        # The reason is null so that nothing but the closed_at rule can fire:
-        # an OPEN record carrying a close timestamp has to be rejected on its
-        # own, not alongside a rejection the OPEN/COMPLETED rule already
-        # supplies.
+        # Null reason, so only the closed_at rule can fire.
         self.rejected(state="OPEN", closed_at="2026-01-03T00:00:00Z",
                       state_reason=None)
 
@@ -709,8 +695,7 @@ class DocumentedIssueStateMatrix(unittest.TestCase):
                 self.accepted(state="CLOSED", state_reason=reason)
 
     def test_closed_issue_accepts_duplicate_reason(self):
-        # GitHub returns this for real issues in this account's own history;
-        # an enum here would reject the producer's own output.
+        # GitHub returns DUPLICATE for real issues; an enum would reject the producer's own output.
         self.accepted(state="CLOSED", state_reason="DUPLICATE")
 
     def test_closed_issue_accepts_future_reason(self):
@@ -731,22 +716,12 @@ class DocumentedIssueStateMatrix(unittest.TestCase):
         self.rejected(state="CLOSED", state_reason="R" * (limit + 1))
 
     def test_state_reason_is_not_blank(self):
-        # The documents publish "non-empty, non-blank"; the blank half of that
-        # claim has its own limb in _nullable_string and needs its own control.
+        # The documents publish "non-empty, non-blank"; the blank half is its own limb in _nullable_string.
         self.rejected(state="CLOSED", state_reason="   ")
 
 
 class DocumentedPullRequestMergeMatrix(unittest.TestCase):
-    """The PR matrix's `MERGED` row, whose conjuncts had no control of their own.
-
-    `test_snapshot_rejects_invalid_state_and_outcome_combinations` already
-    pins the OPEN and CLOSED rows, and reaches this row's `closed_at` limb
-    with every other field correct. Its only other fixture here sets
-    `merged=False` *and* `merged_at=None`, so whichever of the two remaining
-    conjuncts survived still rejected it — they masked each other, and a plant
-    over either one left the suite green. Each case below holds the other two
-    conjuncts correct so that only the one under test can fire.
-    """
+    """The PR matrix's `MERGED` row; each case holds the other two conjuncts correct so only the one under test can fire."""
 
     def rejected(self, **overrides):
         with self.assertRaises(data.SnapshotValidationError):
@@ -864,7 +839,7 @@ class SnapshotWriting(unittest.TestCase):
 
 
 class ImportLayoutTests(unittest.TestCase):
-    """Pinned consumers import the boundary from source and flat copies."""
+    """Pinned consumers import the boundary from source and flat layouts."""
 
     def test_public_module_imports_without_the_test_bootstrap(self):
         root = Path(__file__).resolve().parents[1]

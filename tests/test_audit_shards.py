@@ -1,7 +1,4 @@
-"""Splitting the targeted-blame audit: the resolver's shards, the renderer's filter, the workflow.
-
-    python3 -m unittest discover -v
-"""
+"""Splitting the targeted-blame audit: resolver shards, renderer filter, workflow."""
 import contextlib
 import io
 import json
@@ -87,8 +84,6 @@ class AssignShards(unittest.TestCase):
 
 
 class ShardedRun(unittest.TestCase):
-    """GH_WIDGETS_IMPACT_SHARD narrows the blame to one shard of the manifest."""
-
     def manifest(self, pins):
         root = Path(_ghw_temp.mkdtemp(prefix="ghw-shardpins-"))
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
@@ -153,13 +148,7 @@ def compared(*repos):
 
 
 class AuditWorkflowSteps(unittest.TestCase):
-    """The decoded run: scalars of targeted-blame-audit.yml, run as the runner runs them.
-
-    Each step runs with only the environment the workflow composes for it (job
-    env, then step env, `matrix.shard` substituted) plus what bash and the stub
-    need, and its /tmp/ paths moved into a scratch directory; python3 is
-    stubbed only for the resolver and renderer.
-    """
+    """Runs the decoded `run:` scalars of targeted-blame-audit.yml as the runner would."""
 
     jobs = yaml.safe_load((Path(__file__).resolve().parents[1]
                            / ".github/workflows/targeted-blame-audit.yml").read_text(encoding="utf-8"))["jobs"]

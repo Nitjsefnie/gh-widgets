@@ -42,7 +42,6 @@ def response(data, link='', status=200):
 
 
 def git_repository(path, author=None):
-    """Construct a real bare history without changing configured git identity."""
     subprocess.run(['git', 'init', '--bare', '--initial-branch=trunk', str(path)], check=True, capture_output=True)
     for key in ('gc.autoDetach', 'maintenance.autoDetach'):
         subprocess.run(['git', '-C', str(path), 'config', key, 'false'],
@@ -341,10 +340,7 @@ class Acquisition(unittest.TestCase):
 
 
 class Overlap(unittest.TestCase):
-    """Per-repository git and traffic work overlaps inside one run."""
-
     def test_two_repositories_acquire_concurrently(self):
-        """A barrier pairs one repository's traffic read with another's."""
         fixtures = {
             '/user': response(USER),
             '/user/memberships/orgs?per_page=100': response([]),
@@ -373,7 +369,6 @@ class Overlap(unittest.TestCase):
             '/repos/Owner/B/traffic/clones', '/repos/Owner/B/traffic/views'])
 
     def test_one_clone_and_two_traffic_reads_per_repository(self):
-        """Nonempty repositories still cost one clone and two traffic reads."""
         fixtures = {
             '/user': response(USER),
             '/user/memberships/orgs?per_page=100': response([]),
@@ -413,7 +408,6 @@ class Overlap(unittest.TestCase):
         self.assertEqual(recorder.totals[('process', 'git')][0], 9)
 
     def test_failed_traffic_leaves_no_temporary_clones(self):
-        """A sibling still cloning on failure cleans its own temporary clone."""
         fixtures = {
             '/user': response(USER),
             '/user/memberships/orgs?per_page=100': response([]),

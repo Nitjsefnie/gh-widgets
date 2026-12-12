@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Render public owned-repository popularity from fresh git history and REST data.
-
-Every run clones each default branch and reads live traffic. REST reads go
-through a conditional-GET ETag store (GH_WIDGETS_REST_CACHE): an unchanged
-resource comes back 304 Not Modified and reuses the stored body, which
-GitHub does not charge against the primary rate limit. Without the store
-configured the render fetches everything.
-"""
+"""Render public owned-repository popularity from fresh git history and REST data."""
 import argparse
 import http.client
 import importlib.util
@@ -35,7 +28,7 @@ def _load_common():
 
 
 common = _load_common()
-# Clock alias kept for tests and callers.
+# Alias kept so tests can patch the clock.
 time = common.time
 REQUIRED_COMMON = 20
 common.check_version(REQUIRED_COMMON)
@@ -78,7 +71,6 @@ def rest(token, path, retries=3, timeout=20, store=None):
 
 
 def rest_pages(token, path, store=None):
-    """Follow every next Link; a repeated URL fails."""
     items, seen = [], set()
     while path:
         url = urllib.parse.urljoin(API, path)
@@ -93,7 +85,6 @@ def rest_pages(token, path, store=None):
 
 
 def is_outsider(name, email, user, emails):
-    """Exclude exact owner identities, agent addresses and explicit bots."""
     email = email.lower()
     return not (email in emails or email in AGENT_EMAILS
                 or email == 'noreply@github.com'
@@ -102,7 +93,6 @@ def is_outsider(name, email, user, emails):
 
 
 def parse_authors(data, repository):
-    """Read git's NUL-terminated byte records without newline normalization."""
     records = data.split(b'\0')
     if records[-1]:
         raise RuntimeError(f'{repository}: malformed git author record (missing NUL)')
@@ -114,11 +104,7 @@ def parse_authors(data, repository):
 
 
 def outsider_commits(repository, user, emails):
-    """Count default-branch authors in a fresh blobless clone, then remove it.
-
-    Pool worker: durations sit in the recorder's concurrent column until
-    reattribution; the probes ride the shared process timer.
-    """
+    # Pool worker: durations sit in the recorder's concurrent column until reattribution.
     name = repository['full_name']
     with tempfile.TemporaryDirectory(prefix='ghwidgets-popularity-') as directory:
         clone = str(Path(directory) / 'repo')
@@ -149,7 +135,6 @@ def outsider_commits(repository, user, emails):
 
 
 def score_repository(token, repository, user, emails, store=None):
-    """Read one repository's traffic and outsider commits."""
     name = repository['full_name']
     traffic = {}
     for endpoint in ('clones', 'views'):
@@ -167,18 +152,12 @@ def score_repository(token, repository, user, emails, store=None):
 
 
 def acquire_score(token, repository, user, emails, samples, store=None):
-    """Collect one repository's worker intervals around its reads."""
     with common.timing.collect_processes(samples):
         return score_repository(token, repository, user, emails, store=store)
 
 
-# Keeps the eligible population and score inputs together.
 # pylint: disable=too-many-locals
 def fetch_scores(token, store=None):
-    """Acquire all eligible user/org repositories and their complete scores.
-
-    One pool task per repository, collected in enumeration order.
-    """
     user, _ = rest(token, '/user')
     emails = common.our_emails(user['login'], user['id'])
     if user.get('email'):
@@ -226,7 +205,6 @@ def fetch_scores(token, store=None):
 
 
 def rank_repositories(scores):
-    """Return the five strongest rows, ties broken by canonical name."""
     ranked = sorted(scores, key=lambda item: (-item[1], item[0].lower(), item[0]))[:5]
     top = ranked[0][1] if ranked else 0
     return [(name, f'{raw * 10 / top if top else 0:.2f}', stars, forks, views)
@@ -234,7 +212,6 @@ def rank_repositories(scores):
 
 
 def render_popularity(C, user, scores):
-    """Draw repository inputs and relative scores."""
     login = user['login']
     rows = rank_repositories(scores)
     body = f"""

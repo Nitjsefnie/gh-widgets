@@ -1,31 +1,11 @@
 #!/usr/bin/env python3
-"""
-gh-widgets — code shared by render.py and render-impact.py.
-
-This module holds the code both renderers share (theme table, GraphQL
-client, PR/issue paging, cache helpers, SVG chrome), so the two cannot drift
-apart. It also owns the identity model both scripts need: who counts as an
-insider, and which commit-author addresses count as ours.
-
-Identity is DERIVED, not configured. `fetch_identity` asks the API who the
-token's account is and which orgs it administers; the environment can only ADD
-to that, never replace it. An override would let a stale value silently
-reintroduce the drift this module removes.
-
-Note on scopes: the query deliberately does NOT request `user.email`. That
-field requires `read:user`, which the production token does not carry, and a
-field-level scope failure rejects the ENTIRE query — so asking for it would
-break identity resolution outright. Addresses that GitHub will not tell us
-about go in GH_WIDGETS_GH_EXTRA_EMAILS.
-
-Loading: both scripts load this file by explicit path relative to their own
-__file__ (see `load_common` usage in each), because deployment renames
-render.py to render-gh-widgets.py and import-by-name would not survive that.
-Each script asserts COMMON_VERSION, so copying one file without the other
-fails loudly at startup instead of rendering wrong numbers.
-
-Zero external deps. Pure Python stdlib. Requires Python 3.9+.
-"""
+"""gh-widgets code shared by render.py and render-impact.py: themes, GraphQL client, paging, caches, SVG chrome, identity."""
+# Identity is derived from the API; the environment can only add to it, since an override would reintroduce drift.
+# fetch_identity must not request `user.email`: it needs `read:user`, which the production token lacks, and
+# one field-level scope failure rejects the whole query. Unknown addresses go in GH_WIDGETS_GH_EXTRA_EMAILS.
+# Both scripts load this file by path relative to their own __file__, because deployment renames render.py.
+# Each asserts COMMON_VERSION, so copying one file without the other fails at startup.
+# Stdlib only; Python 3.9+.
 import importlib.util
 import contextlib
 import functools
@@ -47,13 +27,8 @@ from typing import Optional
 
 
 def _load_sibling(name):
-    """Load beside this donor under the normal per-module import lock.
-
-    If Python removes _ModuleLockManager, shared per-name threading locks
-    still serialize by-path loads and roll back failures. During fallback
-    execution a None registration makes normal imports fail honestly; this
-    fallback cannot coordinate normal imports already in progress.
-    """
+    # Without _ModuleLockManager, shared per-name threading locks serialize by-path loads; during
+    # that fallback a None registration makes normal imports fail, and it cannot coordinate imports already in progress.
     lock_manager = getattr(getattr(importlib, "_bootstrap", None), "_ModuleLockManager", None)
     if lock_manager is None:
         # importlib is shared even when donors are loaded under new aliases.
@@ -93,7 +68,7 @@ def _load_sibling(name):
 ghwidgets_cache = _load_sibling("ghwidgets_cache")
 ghwidgets_journal = _load_sibling("ghwidgets_journal")
 share = _load_sibling("ghwidgets_share")
-# Preserve the original importable cache surface for callers of ghwidgets_common.
+# Keeps ghwidgets_common's importable cache surface.
 CACHE_LOCK_TIMEOUT = ghwidgets_cache.CACHE_LOCK_TIMEOUT
 CacheShapeError = ghwidgets_cache.CacheShapeError
 _lock_once = getattr(ghwidgets_cache, "_lock_once")
@@ -115,8 +90,7 @@ acquisition = ghwidgets_journal.acquisition
 take_last_acquisition = ghwidgets_journal.take_last_acquisition
 
 
-# Bumped when the interface changes so an older script would misbehave;
-# each script pins the version it expects.
+# Bumped on an interface change; each script pins the version it expects.
 COMMON_VERSION = 20
 
 
@@ -128,22 +102,10 @@ DEBUG_TIMING = bool(os.environ.get("GH_WIDGETS_DEBUG_TIMING"))
 class TimingRecorder:
     """Count direct calls and attribute main-thread time exactly once.
 
-    A phase records only its exclusive remainder after blocking calls and
-    nested phases. Worker durations are reported separately: summing them
-    into the main thread's wall budget would count overlapping work twice.
-    CPU is this Python process's CPU, including threads, excluding children.
-
-    The counter covers calls made by this renderer, including retries and
-    failed requests. Child entries count direct launches; commands inside
-    Git or git-fame belong to that child's duration rather than a second
-    launch by Python. Concurrent seconds are aggregate worker occupancy,
-    so they may exceed elapsed wall time when several clones run together.
-
-    Only the main thread advances ``named``. Each enclosing phase snapshots
-    that counter and subtracts the increment made by its children before
-    recording its own remainder. The lock protects the shared per-label
-    totals when pool workers complete together; it is never held across
-    network I/O, process waits, or user code.
+    Worker durations are kept apart from the main thread's wall budget: summing them would count
+    overlapping work twice, and concurrent seconds may exceed wall time. CPU excludes children.
+    Only the main thread advances ``named``; an enclosing phase subtracts its children's increment.
+    The lock is never held across network I/O, process waits or user code.
     """
 
     def __init__(self):
@@ -156,7 +118,6 @@ class TimingRecorder:
 
     @contextlib.contextmanager
     def track(self, kind, name):
-        """Record one attempt, including failures, and net nested phases."""
         if not DEBUG_TIMING:
             yield
             return
@@ -166,8 +127,7 @@ class TimingRecorder:
         try:
             yield
         except OSError:
-            # A failed spawn starts no child. HTTP failures still count as
-            # requests, and a started child failing its check still counts.
+            # A failed spawn starts no child; HTTP failures and a started child failing its check still count.
             launched = kind != 'process'
             raise
         finally:
@@ -188,7 +148,6 @@ class TimingRecorder:
 
     @contextlib.contextmanager
     def collect_processes(self, samples):
-        """Collect one worker's completed process and REST intervals."""
         if not DEBUG_TIMING:
             yield
             return
@@ -200,7 +159,6 @@ class TimingRecorder:
             self.processes.group = previous
 
     def reattribute_wait(self, samples, start, stop):
-        """Move settled process and REST intervals overlapped by a main-thread wait."""
         if not DEBUG_TIMING:
             return
         assert threading.current_thread() is threading.main_thread()
@@ -218,7 +176,6 @@ class TimingRecorder:
             samples.clear()
 
     def report(self, renderer):
-        """Print counts, blocking/concurrent durations, and the honest gap."""
         if not DEBUG_TIMING:
             return
         wall, cpu = time.monotonic() - self.wall, time.process_time() - self.cpu
@@ -240,7 +197,6 @@ timing = TimingRecorder()
 
 
 def timed_run(renderer):
-    """Start fresh for every main(), and report even if acquisition fails."""
     def decorate(function):
         @functools.wraps(function)
         def run(*args, **kwargs):
@@ -257,7 +213,6 @@ def timed_run(renderer):
 
 
 def endpoint_shape(url):
-    """Fold identities out of the REST paths, dropping query pagination."""
     path = urllib.parse.urlsplit(url).path
     path = re.sub(r'^/repos/[^/]+/[^/]+', '/repos/{owner}/{repo}', path)
     for family, field in (('users', 'user'), ('orgs', 'org')):
@@ -266,33 +221,19 @@ def endpoint_shape(url):
 
 
 def timing_sleep(seconds, kind='retry-sleep'):
-    """Keep retry back-off and intentional pacing out of unattributed time."""
     with timing.track(kind, ''):
         time.sleep(seconds)
 
 
 def run_process(command, *, check=False, **kwargs):
-    """Time a synchronous child while retaining subprocess.run semantics."""
     program = 'git-fame' if command[:2] == ['git', 'fame'] else Path(command[0]).name
     with timing.track('process', program):
         return subprocess.run(command, check=check, **kwargs)
 
 
 def _read_repo_version() -> str:
-    """The repo's release version, from the root VERSION file.
-
-    DISTINCT FROM COMMON_VERSION above, which is an interface-compatibility
-    marker between this module and the renderers that load it. This one
-    names a release: .github/workflows/release.yml tags when the file
-    changes, and the speed job in tests.yml benchmarks against the release it
-    names.
-
-    Returns "unknown" when the file is not there, which is the NORMAL case
-    in a deploy: install.sh copies the scripts to /usr/local/bin/ without
-    the repo around them, so a deployed renderer has no VERSION beside it.
-    Reporting "unknown" is correct there; raising would break the deploy
-    over a cosmetic field.
-    """
+    # Names a release (release.yml tags when VERSION changes), unlike COMMON_VERSION. "unknown" is the
+    # normal deployed case: install.sh copies the scripts without the repo, and raising would break the deploy over a cosmetic field.
     directory = Path(__file__).resolve().parent
     if directory.name == "src":
         directory = directory.parent
@@ -309,11 +250,7 @@ REPO_VERSION = _read_repo_version()
 
 
 def check_version(required):
-    """Fail loudly if this module is not the version the caller pins.
-
-    A mismatch means one file was copied without the other; aborting here is
-    better than rendering wrong numbers from a stale module.
-    """
+    # A mismatch means one file was copied without the other.
     if COMMON_VERSION != required:
         raise SystemExit(
             f"error: ghwidgets_common.py is version {COMMON_VERSION}, "
@@ -351,28 +288,20 @@ THEMES = {
 }
 
 
-# ---------------------------------------------------------------- environment
-
 def env(name, default=None):
-    """The GH_WIDGETS_-prefixed name wins, the bare name falls back."""
+    # The GH_WIDGETS_-prefixed name wins, the bare name falls back.
     if name in os.environ:
         return os.environ[name]
     return os.environ.get(name.removeprefix("GH_WIDGETS_"), default)
 
 
 def env_list(name, default=""):
-    """Comma-separated env var -> list of trimmed non-empty strings."""
     # env(name, "") is never None; or-"" settles pyright's Optional read.
     return [s.strip() for s in (env(name, default) or "").split(",") if s.strip()]
 
 
 def env_float(name, default):
-    """Numeric env var with a default.
-
-    An unparseable value is a hard error, NOT a silent fall back to the
-    default: a typo in a tuning knob would otherwise render wrong numbers
-    with no signal anywhere.
-    """
+    # An unparseable value is fatal, not a fallback: a typo in a tuning knob would otherwise render wrong numbers silently.
     raw = env(name)
     if raw is None or not raw.strip():
         return default
@@ -382,8 +311,6 @@ def env_float(name, default):
         source = name if name in os.environ else name.removeprefix("GH_WIDGETS_")
         raise SystemExit(f"error: {source}={raw!r} is not a number") from exc
 
-
-# ------------------------------------------------------------------- GraphQL
 
 @share.limited_request
 def gql(token, query, variables=None, retries=3, timeout=20, allow_errors_in=None, allow_missing_aliases=False):
@@ -447,16 +374,11 @@ def gql(token, query, variables=None, retries=3, timeout=20, allow_errors_in=Non
     raise RuntimeError("unreachable: gql retry loop exhausted")
 
 
-# ------------------------------------------------------------------ identity
-
 class Identity(namedtuple(
         "Identity",
         "login database_id orgs insiders emails public_orgs")):
-    """Resolved account identity and its transient/public org views.
-
-    ``orgs`` and ``insiders`` hold the orgs the token's account administers (every
-    visible org when the token is another viewer's); ``public_orgs``, their public
-    subset, is the only membership collection fit for a public snapshot (default empty).
+    """``orgs`` and ``insiders`` hold the orgs the token's account administers (every visible org
+    when the token is another viewer's); only ``public_orgs``, their public subset, may enter a public snapshot.
     """
 
     __slots__ = ()
@@ -499,26 +421,15 @@ def admin_orgs(nodes):
 
 
 def insider_set(login, orgs, extra=None):
-    """Casefolded set of owner logins that are NOT external: the account
-    itself, every org it administers, plus GH_WIDGETS_GH_EXTRA_INSIDERS.
-
-    Additive by construction — there is no way to remove a fetched org, so a
-    stale configuration cannot make an owned repo look external.
-    """
+    # Additive only: no way to remove a fetched org, so stale configuration cannot make an owned repo look external.
     if extra is None:
         extra = env_list("GH_WIDGETS_GH_EXTRA_INSIDERS")
     return frozenset(n.casefold() for n in [login, *orgs, *extra] if n)
 
 
 def noreply_addresses(login, database_id):
-    """Both forms of GitHub's noreply address for an account.
-
-    GitHub rewrites the commit author on merge to the ID-prefixed form
-    (e.g. 75166987+octocat@users.noreply.github.com); the bare form predates
-    per-user IDs and still appears in older history. Constructing them from
-    databaseId is why ownership can be an exact match instead of a substring
-    test on an attacker-controllable field.
-    """
+    # GitHub rewrites the author on merge to the ID-prefixed form (75166987+octocat@users.noreply.github.com);
+    # the bare form predates user IDs and persists in old history. Building both gives an exact match, not a substring test on an attacker-controllable field.
     out = {f"{login}@users.noreply.github.com".lower()}
     if database_id:
         out.add(f"{database_id}+{login}@users.noreply.github.com".lower())
@@ -526,7 +437,6 @@ def noreply_addresses(login, database_id):
 
 
 def our_emails(login, database_id, extra=None):
-    """Lowercased set of commit-author addresses that count as ours."""
     if extra is None:
         extra = env_list("GH_WIDGETS_GH_EXTRA_EMAILS")
     return frozenset(noreply_addresses(login, database_id)
@@ -534,13 +444,8 @@ def our_emails(login, database_id, extra=None):
 
 
 def fetch_public_organizations(login, request_fn=None):
-    """Fetch only memberships GitHub exposes publicly for ``login``.
-
-    This deliberately uses the unauthenticated ``/users/:login/orgs`` REST
-    endpoint.  The authenticated GraphQL organization connection can include
-    concealed memberships, which are useful transiently for ownership
-    classification but must never enter a public snapshot.
-    """
+    # Unauthenticated on purpose: the authenticated GraphQL organization connection includes concealed
+    # memberships, which must never enter a public snapshot.
     request_fn = request_fn or urllib.request.urlopen
     page = 1
     public_orgs = []
@@ -580,14 +485,7 @@ def fetch_public_organizations(login, request_fn=None):
 # Pagination, visibility and derived sets stay together so membership data cannot leak.
 # pylint: disable=too-many-locals
 def fetch_identity(token, login, gql_fn=None, *, include_environment=True, include_public_orgs=False):
-    """Resolve who we are from the token's own account.
-
-    Returns an Identity carrying the canonical login (as GitHub spells it),
-    the numeric databaseId, the org list, and the two derived sets.
-    ``include_environment=False`` omits additive environment configuration.
-    Public-membership acquisition is opt-in for the snapshot producer via
-    ``include_public_orgs``; ordinary renderer callers remain GraphQL-only.
-    """
+    # ``include_public_orgs`` is opt-in for the snapshot producer; other callers stay GraphQL-only.
     g = gql_fn or gql
     org_nodes = []
     cursor, seen_cursors = None, {None}
@@ -630,8 +528,7 @@ def fetch_identity(token, login, gql_fn=None, *, include_environment=True, inclu
             ours = insider_set(canonical, orgs, extra=())
             public_orgs = [o for o in fetch_public_organizations(canonical) if o.casefold() in ours]
         else:
-            # An explicit marker decides; a custom injected transport without
-            # one fails closed rather than treating memberships as public.
+            # A custom transport without an explicit marker fails closed, never treating memberships as public.
             public_orgs = [node["login"] for node in org_nodes
                            if node.get("isPublic") is True]
     extras = None if include_environment else ()
@@ -647,23 +544,14 @@ def fetch_identity(token, login, gql_fn=None, *, include_environment=True, inclu
 
 
 def is_external(node, insiders):
-    """A repo counts as external iff it is public AND its owner is not an
-    insider. Private repos are excluded everywhere: they cannot be shown off,
-    and a viewer of the SVG cannot verify them.
-    """
+    # Private repos are excluded everywhere: a viewer of the SVG cannot verify them.
     r = node["repository"]
     return not r["isPrivate"] and r["owner"]["login"].casefold() not in insiders
 
 
-# ------------------------------------------------------- PR / issue fetching
-
-# The three timestamps are for render-responsiveness.py, which measures how
-# long an external PR sits before it merges. They are selected here rather
-# than in a query of its own so that a PR node means the same thing whichever
-# renderer last wrote it to the shared cache. All three are immutable once a
-# PR is merged, so caching them alongside `merged` is safe; closedAt is
-# selected because a node cached while the PR was still open, and later
-# inferred merged, has no mergedAt.
+# The timestamps serve render-responsiveness.py and live here so a PR node means the same thing
+# whichever renderer wrote it to the shared cache. They are immutable once merged; closedAt is
+# selected because a node cached while open and later inferred merged has no mergedAt.
 PR_QUERY = """
 query($login: String!, $cursor: String) {
   user(login: $login) {
@@ -724,41 +612,22 @@ query($login: String!, $cursor: String) {
 """
 
 
-# The live/cached/sweep reconciliation is intentionally one function so its
-# state transitions remain atomic and easy to audit.
+# One function so the live/cached/sweep state transitions stay atomic.
 # pylint: disable=too-many-locals,too-many-branches
 def fetch_pull_requests(token, login, cached_prs=None, max_pages: Optional[int] = 1000, gql_fn=None):
-    """Fetch the user's authored PRs and merge with the cached set.
+    """Return (prs, prs_by_id), the union list and the keyed mapping to persist.
 
-    MERGED is the only one-way PR state, so with a warm cache the live query
-    covers [OPEN, CLOSED] only and is unioned with the cached set keyed by
-    PR id, which guarantees a PR appears exactly once. A PR stays in the live
-    half until it merges: merging is the only way to leave the OPEN/CLOSED
-    result set, so a previously live PR that is now absent is recorded as
-    merged and moves to the cached half. On a cold cache (or --resync) all
-    three states are queried and the set is rebuilt.
+    MERGED is the only one-way state, so a warm cache queries [OPEN, CLOSED] and unions the cached
+    set by PR id; a live PR now absent is recorded as merged. A cold cache or --resync queries all
+    three states. A null node is dropped, and any unresolved node skips the absence inference.
 
-    A node GitHub answers null is dropped (gql logs it with the node's
-    index); a run with any unresolved node skips the absence inference —
-    absence proves nothing without an id, so cached entries keep their state.
+    A PR opened and merged between two renders never shows in [OPEN, CLOSED], so a warm run also
+    fetches one page of recent MERGED PRs. It is a single page on purpose: paging further would walk
+    the whole merged history each run. Known bound: PRs beyond that page since the last run are
+    missed until --resync.
 
-    The live set alone permanently misses a PR that is opened AND merged
-    between two renders: it never appears in [OPEN, CLOSED], so nothing ever
-    discovers it. A warm run therefore also fetches ONE page of
-    the most recent MERGED PRs and unions it into the same keyed map. The
-    sweep is deliberately a single page, never paginated: PR_QUERY orders by
-    CREATED_AT DESC, so 100 PRs covers everything authored since the last
-    render unless more than 100 were authored in between, and paging further
-    would walk the entire merged history every run — the cost the cache
-    exists to avoid. Known bound: PRs authored beyond that first page since
-    the last run are still missed until a --resync.
-
-    There is no server-side "not in these orgs" filter, so callers pull the
-    list and filter locally with is_external. ``max_pages`` is an optional
-    runaway guard. When set, reaching the limit before the connection ends
+    No server-side org filter exists, so callers filter with is_external. Reaching ``max_pages``
     raises ``PaginationLimitError`` rather than returning a partial result.
-
-    Returns (prs, prs_by_id): the union list and the keyed mapping to persist.
     """
     g = gql_fn or gql
     q = PR_QUERY % ("[OPEN, CLOSED]" if cached_prs is not None else "[OPEN, CLOSED, MERGED]")
@@ -816,24 +685,14 @@ def fetch_pull_requests(token, login, cached_prs=None, max_pages: Optional[int] 
                             and not (node.get("mergedAt") or node.get("closedAt"))):
                         repair_ids.add(pid)
         if repair_ids:
-            # Reuse the cold-cache query so an incomplete cached or inferred
-            # merge is replaced before the warm cache is persisted.
+            # An incomplete cached or inferred merge is replaced by the cold-cache query before persisting.
             return fetch_pull_requests(token, login, None, max_pages, gql_fn=g)
     return list(known.values()), known
 # pylint: enable=too-many-locals,too-many-branches
 
 
 def fetch_issues(token, login, max_pages: Optional[int] = 1000, gql_fn=None):
-    """Page through every ISSUE the user has authored, every run.
-
-    Issues can be REOPENED, so unlike PRs there is no immutable slice to
-    freeze: the full [OPEN, CLOSED] list is re-paged each run. The GraphQL
-    `issues` connection returns issues ONLY (pull requests live under
-    `pullRequests`), so there is no PR double-counting to guard against.
-    ``max_pages`` is an optional runaway guard. When set, reaching the limit
-    before the connection ends raises ``PaginationLimitError`` rather than
-    returning a partial result.
-    """
+    # Issues can be reopened, so the full list is re-paged each run. Reaching ``max_pages`` raises PaginationLimitError.
     g = gql_fn or gql
     issues = []
     cursor = None
@@ -865,8 +724,6 @@ def fetch_issues(token, login, max_pages: Optional[int] = 1000, gql_fn=None):
     return issues
 
 
-# ----------------------------------------------------------------- SVG chrome
-
 def fmt_short(n):
     n = int(n)
     if abs(n) < 1000:
@@ -884,11 +741,7 @@ def xml_escape(s):
 
 
 def xml_color(value, fallback="#888888"):
-    """Validate colors interpolated into fill= attributes.
-
-    GitHub language colors are hex, so anything else is hostile or corrupt;
-    use the fallback.
-    """
+    # GitHub language colors are hex, so anything else is hostile or corrupt.
     return (value if re.fullmatch(r"#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?", str(value)) else fallback)
 
 
@@ -896,14 +749,8 @@ TableRow = namedtuple("TableRow", "repo score values")
 
 
 def render_score_table(C, y, rows, columns, *, score_label, accent, empty, top_n=None, relative=False):
-    """Draw the family's headers, supporting cells and ten-point score bars.
-
-    Columns are (x, heading, color); TableRow.values are display text.
-    Cells pass through xml_escape: the responsiveness "<1 min" label
-    lands as "&lt;1 min", still readable as "under 1 min" in the rendered card.
-    Relative scores anchor to every input row, before the optional top-N cut.
-    Already-scaled scores retain their exact value for display.
-    """
+    # Columns are (x, heading, color). Relative scores anchor to every input row, before the top-N cut;
+    # already-scaled scores display their exact value.
     parts = [
         f'<text x="20" y="{y}" fill="{C["dim"]}" font-size="10">repo</text>'
         + ''.join(f'<text x="{x}" y="{y}" text-anchor="end" fill="{C["dim"]}" font-size="10">{xml_escape(label)}</text>'
@@ -951,9 +798,7 @@ def base_card(C, w, h, body, *, card, title, desc):
 
 
 def stamp_cache_notice(C, svg, fetched_at):
-    """A card rendered from cache must show it: tag the cache's own fetch
-    time bottom-left so staleness is visible rather than silent. Done as a
-    post-pass so the renderer signatures stay unchanged."""
+    # A post-pass, so the renderer signatures stay unchanged.
     m = re.search(r'height="(\d+)"', svg)
     y = int(m.group(1)) - 8 if m else 12
     note = (f'<text x="10" y="{y}" fill="{C["dim"]}" font-size="10">'
@@ -962,12 +807,7 @@ def stamp_cache_notice(C, svg, fetched_at):
 
 
 def atomic_write_text(path, text):
-    """Atomically replace a UTF-8 text file through a unique sibling temp.
-
-    Every published file has mode 0644, regardless of umask or the prior
-    target mode. On Windows only the read-only attribute is meaningful; 0644
-    keeps the file writable by its owner, so it is not read-only.
-    """
+    # Mode 0644 whatever the umask or prior mode; on Windows only the read-only attribute matters, and 0644 keeps it writable.
     path = Path(path)
     fd, tmp_name = tempfile.mkstemp(
         dir=path.parent, prefix=path.name + ".", suffix=".tmp")

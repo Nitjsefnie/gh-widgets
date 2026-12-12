@@ -179,53 +179,30 @@ from typing import NamedTuple, Optional, Sequence
 
 try:
     import resource
-except ImportError:  # POSIX only. Windows has no RUSAGE_CHILDREN, and this
-    # module is imported by the comparator on every OS, so the absence is
-    # recorded here and refused at the call site rather than swallowed.
+except ImportError:  # no RUSAGE_CHILDREN on Windows; refused at the call site
     resource = None  # type: ignore[assignment]
 
 
 CPU_METRIC = "cpu_time"
-# Retired by #269 (see the docstring's calibrated section). Declared so
-# schema 3/4 documents keep validating against `metric in counter.METRICS`;
-# `measure()` refuses it, and no producer writes it any more.
+# Retired; declared so schema 3/4 documents keep validating against
+# `metric in counter.METRICS`. `measure()` refuses it.
 CALIBRATED_METRIC = "cpu_time_ratio"
-# The gated instrument: a deterministic count of the child's executed lines.
 STATEMENT_METRIC = "statement_count"
-# The metric names this file is willing to record. Anything else arriving in
-# METRIC_ENV is a stale export from a shape this file has left behind, and it is refused rather than measured — a number recorded under a name this file does not define is the exact failure the baseline's metric check exists to catch, and it should never get that far.
+# Anything else in METRIC_ENV is a stale export and is refused, not measured.
 METRICS = (CPU_METRIC, CALIBRATED_METRIC, STATEMENT_METRIC)
 METRIC_ENV = "GH_WIDGETS_GH_COUNTER_METRIC"
-# Read by the probe and printed next to the instrument, because a reader
-# deciding whether to trust a fallback needs to know whether it was the kernel
-# that forbade the primary, not whether the binary was missing.
 PARANOID_PATH = Path("/proc/sys/kernel/perf_event_paranoid")
 PTRACE_SCOPE_PATH = Path("/proc/sys/kernel/yama/ptrace_scope")
-# A trivial command for the probe to count. `/bin/true` is not guaranteed to
-# exist everywhere and is not a Python program; `-c pass` starts the
-# interpreter, which is the closest available stand-in for "some real work"
-# without depending on anything.
+# Not `/bin/true`: it may not exist and is not a Python program.
 PROBE_COMMAND = (sys.executable, "-c", "pass")
 PROBE_TIMEOUT = 60
 DRAIN_SECONDS = 10  # read what a killed child wrote; see _run_child
 
-# THE STATEMENT BOOTSTRAP. This is the program the measured child actually
-# runs: it counts its own LINE events and writes the total where the parent
-# can read it, then dispatches the real subject exactly the way an
-# interpreter would. Tool id 5 is arbitrary but fixed; "ghw-speed" names the
-# tool in sys.monitoring's internal registry, and a collision would raise at
-# use_tool_id, not mislabel the count.
-#
-# Dispatch mirrors the interpreter's three shapes, because the measured
-# commands are exactly those shapes: `-m unittest discover` for the suite,
-# a script path for the renderers, `-c` for anything inline. A leading `--`
-# is stripped so the parent can spell `[python, "-c", BOOTSTRAP, "--",
-# *command]` unambiguously. SystemExit propagates on purpose: atexit runs
-# for SystemExit, so a `sys.exit(1)` from the subject still writes its count
-# and the parent sees both the count and the verdict.
-#
-# Not counted: lines executed inside nested Python children and non-Python
-# subprocesses (git), because the callback lives in THIS process only.
+# The program the measured child runs. Tool id 5 is arbitrary but fixed; a
+# collision raises at use_tool_id rather than mislabelling the count.
+# Dispatch mirrors the interpreter's three shapes (-m, script path, -c).
+# SystemExit propagates on purpose: atexit still runs, so a failing subject
+# writes its count and the parent sees both count and verdict.
 _STATEMENT_BOOTSTRAP = """\
 import atexit, json, os, runpy, sys
 
@@ -290,13 +267,8 @@ class CounterError(RuntimeError):
 
 
 class Measurement(NamedTuple):
-    """One measured command: the counter, what kind it is, and the wall time.
-
-    The counter and its metric travel together on purpose. A caller that can
-    record a number without recording what it measured can produce a baseline
-    that looks comparable and is not, which is the mistake this issue exists
-    to make impossible.
-    """
+    # The value and its metric travel together so a baseline cannot record a
+    # number without saying what it measured.
     value: float
     metric: str
     wall: float
@@ -306,18 +278,10 @@ class Measurement(NamedTuple):
 
 
 def _run_child(command, cwd, env, timeout, measure_cpu=True):
-    """Run one child, returning (returncode, stdout, stderr, wall, cpu).
-
-    A hand-rolled Popen, not `subprocess.run`: the renderers shell out to
-    `git`, and killing only the direct child would orphan that work with the
-    pipes held open, so the child gets its own session and its whole group is
-    killed. A grandchild in a session of its own survives even that, so the
-    drain after the kill is bounded by DRAIN_SECONDS.
-
-    `measure_cpu=False` skips the RUSAGE_CHILDREN reads: the statement
-    instrument counts in the child, so the POSIX-only read would make it
-    refuse where it can measure.
-    """
+    # Not `subprocess.run`: the renderers shell out to `git`, so the child gets
+    # its own session and the whole group is killed on timeout. A grandchild in
+    # another session survives, so the drain after the kill is bounded.
+    # measure_cpu=False skips the POSIX-only RUSAGE_CHILDREN reads.
     started = time.perf_counter()
     before = _child_cpu_seconds() if measure_cpu else 0.0
     with subprocess.Popen(
@@ -341,7 +305,6 @@ def _run_child(command, cwd, env, timeout, measure_cpu=True):
 
 
 def _kill_process_group(process) -> None:
-    """SIGKILL the child's whole process group, not just the direct child."""
     if hasattr(os, "killpg"):
         try:
             os.killpg(os.getpgid(process.pid), signal.SIGKILL)
@@ -355,20 +318,9 @@ def _kill_process_group(process) -> None:
 
 
 def bench_is_runnable() -> bool:
-    """Whether this platform can run the bench harness AT ALL.
-
-    The single answer, kept next to the refusal rather than restated per test
-    file. Three Windows rounds failed on the same cause — the harness
-    refusing to measure and every assertion downstream reporting the refusal
-    wearing a costume — because each round guarded the files that happened to
-    be in the log. A test written tomorrow must INHERIT this answer, not
-    rediscover it on a runner.
-
-    It is deliberately narrow. It says nothing about whether the gate is
-    armed, whether a baseline is present, or whether anything is correct: it
-    answers one question, and a test asserting it is TRUE wherever the
-    harness can run is what stops it becoming a way to make CI green.
-    """
+    # The one answer tests inherit instead of each guarding on its own. Narrow
+    # on purpose: a test asserting it is true wherever the harness can run
+    # stops it becoming a way to make CI green.
     return resource is not None
 
 
@@ -376,17 +328,10 @@ BENCH_RUNNABLE = bench_is_runnable()
 
 
 def _child_cpu_seconds() -> float:
-    """CPU seconds this process has spent in children it has already reaped.
-
-    `resource.getrusage(RUSAGE_CHILDREN)` is a running total, so a DELTA
-    across one child is the child's cost. That is only true because this
-    module runs its children one at a time and reaps nothing else in
-    between — two concurrent callers would each be charged for both
-    children. The alternative, `time.process_time()`, measures THIS
-    interpreter's CPU and would report close to nothing for a subprocess,
-    which is exactly the number that would then be compared against the
-    baseline.
-    """
+    # RUSAGE_CHILDREN is a running total, so a delta is one child's cost only
+    # while children run one at a time and nothing else is reaped between;
+    # concurrent callers would each be charged for both.
+    # `time.process_time()` would report near nothing for a subprocess.
     if resource is None:
         raise CounterError(
             "cpu_time is measured with resource.getrusage(RUSAGE_CHILDREN), "
@@ -399,33 +344,11 @@ def _child_cpu_seconds() -> float:
 
 
 def child_environment(env=None) -> dict:
-    """The child environment, with every variance source found pinned.
-
-    Each of these was pinned for a stated reason, and none of them makes wall
-    time deterministic — they remove sources of drift from the CPU COUNTER,
-    which is a different and much smaller claim:
-
-      PYTHONHASHSEED=0       hash-order drift, which reaches the work
-                             wherever a set or dict is iterated.
-      PYTHONDONTWRITEBYTECODE=1
-                             the big one. Without it, round 1 of a run
-                             compiles every module and writes a .pyc while
-                             round 2 reads them — so the two rounds do
-                             measurably different amounts of work on
-                             identical code, and the second looks cheaper for
-                             a reason that has nothing to do with the commit.
-                             The minimum across rounds is taken, so it would
-                             be defensible; but a baseline re-derived on a
-                             cold tree and one measured on a warm one would
-                             not be the same number at all.
-      LC_ALL=C, LANG=C      locale-dependent sorting and formatting. Not a
-                             run-to-run source on one cell, but it is a
-                             cell-to-cell one, and this baseline is meant to
-                             travel between them.
-      TZ=UTC                the renderers stamp their output; a runner whose
-                             clock zone differs would produce different work
-                             and different bytes for the same commit.
-    """
+    # These remove drift from the CPU counter, not from wall time.
+    # PYTHONDONTWRITEBYTECODE is the big one: otherwise round 1 compiles and
+    # writes .pyc files that round 2 reads, so identical code does different
+    # work. LC_ALL/LANG and TZ differ cell to cell, and the baseline travels
+    # between cells.
     child = dict(os.environ if env is None else env)
     child["PYTHONHASHSEED"] = "0"
     child["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -436,12 +359,8 @@ def child_environment(env=None) -> dict:
 
 
 def choose_metric(forced: Optional[str] = None) -> str:
-    """The instrument for this job, from the env var or the default.
-
-    `forced` is the workflow's one-probe-per-job answer; it is honoured
-    verbatim, so every call site in a job measures the same quantity. The
-    workflow pins statement_count; without a pin the raw CPU path applies.
-    """
+    # `forced` is the workflow's one-probe-per-job answer, honoured verbatim so
+    # every call site in a job measures the same quantity.
     if forced is None:
         forced = os.environ.get(METRIC_ENV) or None
     if forced:
@@ -456,19 +375,12 @@ def choose_metric(forced: Optional[str] = None) -> str:
 
 def measure(command: Sequence[str], cwd=None, env=None, timeout=None,
             metric: Optional[str] = None) -> Measurement:
-    """Run one command and return its raw CPU counter, metric and wall.
-
-    Raises CounterError when the instrument cannot produce a number at all,
-    subprocess.TimeoutExpired on a timeout, and OSError when the command
-    cannot be started — the same trio the caller already handles for a plain
-    `subprocess.run`, so nothing downstream grows a new failure path.
-    """
+    # Raises CounterError, TimeoutExpired or OSError: the trio callers already
+    # handle for `subprocess.run`.
     chosen = choose_metric(metric)
     if chosen != CPU_METRIC:
-        # A label this function cannot earn: raw CPU seconds carrying the
-        # ratio or the statement name would pass the comparator's metric
-        # check while measuring something else. Each name belongs to the
-        # instrument that produces it.
+        # Raw CPU seconds under another name would pass the comparator's
+        # metric check while measuring something else.
         raise CounterError(
             f"{chosen} is not the raw path's label; the raw path records "
             f"{CPU_METRIC} only. Pass metric={CPU_METRIC!r} or none, or "
@@ -479,11 +391,6 @@ def measure(command: Sequence[str], cwd=None, env=None, timeout=None,
 
 
 def _read_statement_file(path: Path) -> tuple:
-    """Parse and vet the count file the bootstrap's atexit handler wrote.
-
-    Every bad shape is a CounterError, never a number: a guess under a
-    metric name is the failure the metric check exists to catch.
-    """
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -515,22 +422,14 @@ def _read_statement_file(path: Path) -> tuple:
 
 
 def _is_python_interpreter(name: str) -> bool:
-    """Whether `name` names a Python interpreter the bootstrap can wrap."""
     return name == sys.executable or os.path.basename(name).startswith(
         "python")
 
 
 def measure_statement(command: Sequence[str], cwd=None, env=None,
                       timeout=None) -> Measurement:
-    """Count the child's executed lines and return the count as the value.
-
-    The child is `[sys.executable, "-c", _STATEMENT_BOOTSTRAP, "--",
-    *command]`: the bootstrap counts its own `sys.monitoring` LINE events,
-    dispatches `command[1:]` as an interpreter would (`command[0]` must BE
-    one), and writes the total to a temp file at exit; a timeout kills the
-    whole tree. Requires Python 3.12+; raises what `measure` raises, and a
-    count-file CounterError carries the child's output (a stack dump).
-    """
+    # command[0] must be a Python interpreter; command[1:] is dispatched by the
+    # bootstrap. A count-file CounterError carries the child's output.
     command = list(command)
     if sys.version_info < (3, 12):
         raise CounterError(
@@ -566,24 +465,14 @@ def measure_statement(command: Sequence[str], cwd=None, env=None,
 
 
 def population_digest(node_ids) -> str:
-    """A stable digest of a test population: sha256 over the sorted ids.
-
-    Sorted first, so the digest describes the SET of node ids and not the
-    order a collector happened to walk them in. Newline-joined and
-    newline-terminated, so an id containing a newline cannot be made to
-    collide with a different pair of ids.
-    """
+    # Sorted so it describes the set, not the walk order; newline-terminated
+    # so an id containing a newline cannot collide with a different pair.
     joined = "\n".join(sorted(node_ids)) + "\n"
     return hashlib.sha256(joined.encode("utf-8")).hexdigest()
 
 
 def collect_node_ids(directory: Path) -> list:
-    """The test node ids a discovery pass collects under `directory`.
-
-    A COLLECTION pass, not a test run: `unittest.TestLoader().discover`
-    imports every test module and builds the suite but executes nothing. The
-    expensive half — running the tests — is what the caller already did.
-    """
+    # Collection only: discover imports the modules but runs nothing.
     loader = unittest.TestLoader()
     try:
         top_level = directory.parent if (directory / "__init__.py").is_file() else directory
@@ -610,7 +499,6 @@ def collect_node_ids(directory: Path) -> list:
 
 
 def _node_parts(node_id: str):
-    """Split `class::name` the way the comparator reconstructs it."""
     classname, separator, name = node_id.partition("::")
     if not separator or not classname or not name:
         raise CounterError(
@@ -621,13 +509,8 @@ def _node_parts(node_id: str):
 
 def write_junit(path: Path, node_id: str, measurement: Measurement,
                 command=None) -> None:
-    """One testcase whose `time` is the COUNTER, not seconds. Read the module
-    docstring before believing the attribute.
-
-    A non-zero exit is recorded as a JUnit failure, which is what makes a
-    failed run fall out of the comparator's intersection instead of being
-    compared as though it had succeeded.
-    """
+    # `time` is the counter, not seconds. A non-zero exit is a JUnit failure so
+    # the run drops out of the comparator's intersection.
     classname, name = _node_parts(node_id)
     suite = ET.Element("testsuite", {
         "name": "counter",
@@ -635,7 +518,6 @@ def write_junit(path: Path, node_id: str, measurement: Measurement,
         "failures": "1" if measurement.returncode else "0",
         "errors": "0",
         "skipped": "0",
-        # NOT SECONDS. See the module docstring.
         "time": f"{measurement.value:.6f}",
         "gh-metric": measurement.metric,
     })
@@ -658,16 +540,7 @@ def write_junit(path: Path, node_id: str, measurement: Measurement,
 
 
 def _probe_lines() -> list:
-    """The `key=value` lines the workflow's probe step writes to $GITHUB_OUTPUT.
-
-    The gate's instrument is chosen here, so the record names it — and it
-    prints the two kernel settings that decide whether the CPU-side
-    deterministic counters are even possible on this cell:
-    perf_event_paranoid for instruction counts, yama ptrace_scope for
-    syscall counts. A reader can then see why the count is taken inside the
-    child instead: both alternatives were measured and unavailable-or-too-
-    expensive, rather than assumed away.
-    """
+    # perf_event_paranoid gates instruction counts, ptrace_scope syscall counts.
     return [
         f"metric={STATEMENT_METRIC}",
         "metric_reason=the gate counts " + STATEMENT_METRIC + ": "
@@ -682,14 +555,7 @@ def _probe_lines() -> list:
 
 
 def _setting(path: Path) -> str:
-    """A kernel setting's value, or what it is that there isn't one.
-
-    Read defensively rather than required to exist: `/proc` is a Linux
-    facility and this repository runs its suite on macOS and Windows, where
-    a probe step that raised would fail a run that had nothing wrong with
-    it. The distinction the value carries — a number, or "unavailable on
-    this platform" — is part of the record the probe exists to make.
-    """
+    # /proc is Linux-only; the suite also runs on macOS and Windows.
     try:
         return path.read_text(encoding="utf-8").strip() or "unreadable"
     except OSError:
@@ -736,11 +602,8 @@ def main(argv: Optional[list] = None) -> int:
         parser.error("--junit-file and --name are both required")
 
     try:
-        # The CLI is the workflow's entry point, so the job's one probe
-        # selects the instrument here too: statement_count is
-        # measure_statement, anything else is the raw CPU path. A pin the
-        # CLI ignored would exit 2 on the very step that pinned it — and a
-        # pin silently ignored would be worse.
+        # The job's pinned metric selects the instrument here too; an ignored
+        # pin would exit 2 on the step that set it.
         measurement = (
             measure_statement(command, cwd=args.cwd, timeout=args.timeout)
             if choose_metric() == STATEMENT_METRIC

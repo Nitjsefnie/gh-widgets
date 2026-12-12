@@ -1,7 +1,4 @@
-"""The sharded gitfame-resync-memory workflow: its script's steps, and its run: blocks executed.
-
-    python3 -m unittest discover -v
-"""
+"""The sharded gitfame-resync-memory workflow: its script's steps, and its run: blocks executed."""
 import contextlib
 import io
 import json
@@ -53,7 +50,6 @@ def scratch(case):
 
 
 def full_results(case, builds=("fork", "up"), repeats=(1, 2), skip=(), **overrides):
-    """One clean run per (build, repeat, shard), with `overrides[label]` replacing a journal."""
     results = scratch(case) / "results"
     for build in builds:
         for repeat in repeats:
@@ -135,7 +131,6 @@ class Measure(unittest.TestCase):
             run = json.loads((root / "r.json").read_text(encoding="utf-8"))
             self.assertEqual((run["label"], run["rc"], run["cgroup_memory_peak_kb"]), ("fork-r1-s0", code, 0))
             self.assertEqual((root / "o").read_text(encoding="utf-8"), "hi\n")
-            # The sampler found the child through the cgroup's procs file and read its RSS.
             self.assertGreater(run["sampler_tree_peak_kb"], 0)
             self.assertIn("time.sleep(0.3)", run["top_processes_by_peak_rss_kb"][0]["cmd"])
         self.assertEqual((rm.read_rss_kb(-1), rm.read_cmd(-1)), (0, "?"))
@@ -225,8 +220,7 @@ class Peaks(unittest.TestCase):
             self.assertEqual(rm.main(argv), 1)
 
 
-# A python3 that answers for the resolver, the renderer and `-m venv`, and runs
-# the real interpreter for everything else; sudo runs its command as is.
+# Stub python3: answers the resolver, the renderer and `-m venv`, else runs the real interpreter.
 STUB = f"""#!/bin/sh
 case "$1" in
   scripts/resolve-repo-pins.py) while [ $# -gt 0 ]; do [ "$1" = --out ] && cp "$STUB_MANIFEST" "$2"; shift; done; exit 0 ;;
@@ -245,12 +239,7 @@ SUDO = '#!/bin/sh\n[ "$1" = -E ] && shift\nexec "$@"\n'
 
 
 class WorkflowSteps(unittest.TestCase):
-    """The decoded run: scalars of gitfame-resync-memory.yml, run as the runner runs them.
-
-    Each step gets only the env the workflow composes for it (job, then step,
-    `matrix.*` substituted) plus what bash and the stubs need; /tmp/ and the
-    cgroup tree move into a scratch directory.
-    """
+    """Runs the workflow's run: scalars as the runner does, with only the env the workflow composes for each step."""
 
     jobs = yaml.safe_load((ROOT / ".github/workflows/gitfame-resync-memory.yml").read_text(encoding="utf-8"))["jobs"]
     matrix = {"build": "fork", "repeat": "2", "shard": "1"}
@@ -271,8 +260,7 @@ class WorkflowSteps(unittest.TestCase):
             text = re.sub(r"\$\{\{.*?\}\}", "x", text).replace("/tmp/", f"{root}/")
             return text.replace("/sys/fs/cgroup/", f"{root}/cgroup/")
 
-        # An allowlist, never os.environ: an exported GH_WIDGETS_* would stand in
-        # for a variable the workflow itself failed to set.
+        # Allowlist, not os.environ: an exported GH_WIDGETS_* would mask a variable the workflow failed to set.
         full = {key: os.environ[key] for key in ("HOME", "LANG", "LC_ALL", "TMPDIR") if key in os.environ}
         full.update(PATH=f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}", GITHUB_OUTPUT=str(root / "output"),
                     GITHUB_WORKSPACE=str(ROOT), RECORD=str(root / "record"), STUB_LOG=str(root / "log"),

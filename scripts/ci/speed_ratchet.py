@@ -51,7 +51,7 @@ DEFAULT_BASELINE = REPO_ROOT / "gate/speed-baseline.json"
 
 
 def _load_comparator():
-    """Import the comparator by path; scripts/ci is deliberately not a package."""
+    # scripts/ci is not a package, so the comparator is loaded by path.
     path = Path(__file__).resolve().with_name("compare_counters.py")
     spec = importlib.util.spec_from_file_location("ghw_speed_ratchet_compare",
                                                   path)
@@ -71,20 +71,17 @@ class RatchetError(ValueError):
 
 
 def _check_population(population: dict, path: Path, name: str) -> None:
-    """Use the comparator's digest contract before accepting any measurement."""
     compare.verify_unit_population(population["population"], path, name)
 
 
 def _read_head(reports: list[Path], population: dict, name: str) -> tuple:
-    """Fold passing reports exactly as the comparator does for this population."""
     if not reports:
         raise RatchetError(f"no {name.replace('-', ' ')} reports were given")
     try:
         scans = [compare.scan_junit(path, population.get("slopes"))
                  for path in reports]
         head = compare.fold_scans(scans)
-        # These use the same comparator helpers that `_compare` uses so this
-        # writer cannot fold or qualify a different head value.
+        # The comparator's own helpers, so this writer cannot fold a different head value.
         metric = compare._resolve_metric(  # pylint: disable=protected-access
             reports, name)
         compare._check_metric(  # pylint: disable=protected-access
@@ -108,7 +105,6 @@ def _read_head(reports: list[Path], population: dict, name: str) -> tuple:
 
 
 def _check_recorded_entries(head: dict, recorded: dict, name: str, seeds=()) -> None:
-    """Only a seed-declared absent entry can seed a counter threshold."""
     unknown = sorted(set(head) - set(recorded) - set(seeds))
     if unknown:
         raise RatchetError(
@@ -118,7 +114,6 @@ def _check_recorded_entries(head: dict, recorded: dict, name: str, seeds=()) -> 
 
 def _tighten_map(recorded: dict, candidate: dict, head: dict,
                  population: str, map_name: str, seeds=(), samples=0) -> list[str]:
-    """Lower one map's maxima to passing head values, preserving its other fields."""
     _check_recorded_entries(head, recorded, population, seeds)
     changes = []
     for node, head_value in head.items():
@@ -140,13 +135,7 @@ def _tighten_map(recorded: dict, candidate: dict, head: dict,
 
 
 def tighten(document: dict, measurements: dict) -> tuple[dict, list[str]]:
-    """Return a valid down-only candidate and the maxima it tightened.
-
-    ``measurements`` maps populations to ``(head entries, head wall, report count)``.
-    Missing entries remain unchanged, exactly as the comparator's shared-set
-    comparison does. Report-only counters require a declared seed to land;
-    report-only wall entries remain refused.
-    """
+    # measurements: population -> (head entries, head wall, report count).
     candidate = json.loads(json.dumps(document))
     changes = []
     for name, head_values in measurements.items():
@@ -164,11 +153,10 @@ def tighten(document: dict, measurements: dict) -> tuple[dict, list[str]]:
 
 
 def _write_validated(path: Path, candidate: dict) -> None:
-    """Validate a temporary JSON file before atomically replacing the target."""
     try:
         mode = stat.S_IMODE(os.stat(path).st_mode)
     except FileNotFoundError:
-        # New output: query global umask briefly in this short-lived CLI.
+        # umask can only be read by setting it; fine in this short-lived CLI.
         old = os.umask(0)
         os.umask(old)
         mode = 0o666 & ~old
@@ -193,7 +181,6 @@ def _write_validated(path: Path, candidate: dict) -> None:
 
 
 def _below_minimum(candidate: dict) -> str | None:
-    """Name an envelope that needs human re-derivation instead of tightening."""
     for population in candidate["populations"].values():
         for map_name in ("entries", "wall"):
             for node, envelope in population[map_name].items():
@@ -205,7 +192,6 @@ def _below_minimum(candidate: dict) -> str | None:
 def update(path: Path, output: Path | None, unit_reports: list[Path],
            unit_population: Path, renderer_reports: list[Path],
            renderer_population: Path) -> list[str]:
-    """Compute and optionally write one tighten; no-op leaves every file alone."""
     document = baseline.read_baseline(path)
     measurements = _read_measurements(document, (
             ("unit-suite", unit_reports, unit_population),
@@ -228,7 +214,6 @@ def update(path: Path, output: Path | None, unit_reports: list[Path],
 
 
 def _read_measurements(document: dict, populations: tuple) -> dict:
-    """Read each report group and verify its collected population digest."""
     measurements = {}
     for name, reports, population_file in populations:
         recorded_population = baseline.read_population(document, name)

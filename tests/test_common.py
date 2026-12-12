@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for ghwidgets_common.py. Stdlib only, like the thing it tests.
-
-    python3 -m unittest discover -v
-
-No network: the identity test drives a fake gql.
-"""
-# The null-node fetch contract is pinned at every run shape alongside the
-# module's own suites.
+"""Tests for ghwidgets_common.py."""
 import contextlib
 import importlib.util
 import io
@@ -422,13 +415,9 @@ class FetchPublicOrganizations(unittest.TestCase):
 
 class FetchPullRequests(unittest.TestCase):
     def fake_gql(self, live_nodes, merged_nodes):
-        # Serves the [OPEN, CLOSED] live query and the [MERGED] sweep from
-        # two canned single pages, counting sweep invocations and recording
-        # the gql kwargs. The cold-cache [OPEN, CLOSED, MERGED] query matches
-        # neither branch on purpose: "[MERGED]" is not a substring of
-        # "[OPEN, CLOSED, MERGED]".
-        # Deliberately set outside __init__: fixture state owned by the fake
-        # factory, mirroring the FetchPullRequests style (triaged, see #5).
+        # The cold-cache [OPEN, CLOSED, MERGED] query matches neither branch
+        # on purpose: "[MERGED]" is not a substring of "[OPEN, CLOSED, MERGED]".
+        # Set outside __init__ on purpose: fixture state owned by the fake.
         self.merged_calls = 0  # pylint: disable=attribute-defined-outside-init
         self.gql_kwargs = []  # pylint: disable=attribute-defined-outside-init
 
@@ -459,7 +448,6 @@ class FetchPullRequests(unittest.TestCase):
                          "merged sweep must be a single page, not paginated")
 
     def test_invalid_inferred_merge_triggers_full_resync(self):
-        """A stale OPEN snapshot must be replaced by the full PR rebuild."""
         cached = {
             "PR_open": {
                 "id": "PR_open", "merged": False, "state": "OPEN",
@@ -493,7 +481,6 @@ class FetchPullRequests(unittest.TestCase):
         self.assertEqual(by_id["PR_open"], authoritative)
 
     def test_persisted_incomplete_merge_resyncs_after_recent_sweep(self):
-        """A sweep hit cannot substitute for the required full rebuild."""
         cached = {
             "PR_open": {
                 "id": "PR_open", "merged": True, "state": "OPEN",
@@ -602,12 +589,8 @@ class FetchPullRequests(unittest.TestCase):
         self.assertIn("same", str(raised.exception))
 
     def test_unresolved_node_warm_run_keeps_cached_state(self):
-        """A null node must not mark the missing cached PR merged.
-
-        The cached CLOSED, unmerged PR is absent from the live set exactly
-        because its node is the one GitHub answered null; its absence is not
-        evidence of a merge.
-        """
+        # The cached PR is absent from the live set only because GitHub
+        # answered null for its node, so absence is not evidence of a merge.
         cached = {
             "PR_unreadable": {
                 "id": "PR_unreadable", "merged": False,
@@ -632,7 +615,6 @@ class FetchPullRequests(unittest.TestCase):
             "both fetch calls must tolerate node-confined errors")
 
     def test_unresolved_node_cold_run_returns_resolved_nodes(self):
-        """A null node on a cold rebuild is dropped, not fatal."""
         g = self.fake_gql(
             live_nodes=[{"id": "PR_a", "merged": False, **repo("me")},
                         None,
@@ -645,12 +627,8 @@ class FetchPullRequests(unittest.TestCase):
         self.assertEqual(self.merged_calls, 0, "a cold run runs no sweep")
 
     def test_unresolved_node_repair_run_still_completes(self):
-        """A repair re-run (cold recursion) survives an unresolved node.
-
-        The cached entry is an incomplete merge, so repair_ids fires and the
-        run recurses with cached_prs=None; that inner page also carries the
-        null node.
-        """
+        # The incomplete merge fires repair_ids, so the run recurses with
+        # cached_prs=None and the inner page carries the null node too.
         cached = {
             "PR_unreadable": {
                 "id": "PR_unreadable", "merged": True,
@@ -668,11 +646,8 @@ class FetchPullRequests(unittest.TestCase):
                          "the warm half sweeps once; the cold repair does not")
 
     def test_unresolved_sweep_node_keeps_cached_state(self):
-        """A null node in the MERGED sweep raises the same skip.
-
-        The cached CLOSED, unmerged PR is confirmed by nothing this run, so
-        the sweep's unreadable node must not let the absence inference run.
-        """
+        # Nothing this run confirms the cached PR, so the unreadable sweep
+        # node must not let the absence inference run.
         cached = {
             "PR_unreadable": {
                 "id": "PR_unreadable", "merged": False,
@@ -697,12 +672,8 @@ class FetchPullRequests(unittest.TestCase):
 
 
 class GqlPartialResponse(unittest.TestCase):
-    """gql accepts a partial response only under ``allow_errors_in``.
-
-    The default ``None`` keeps the strict behavior: any ``errors`` key
-    raises, which is what protects render-impact's plain-gql BOT_PR walk
-    over ``repository.pullRequests.nodes``.
-    """
+    # The strict default (any ``errors`` key raises) protects render-impact's
+    # plain-gql BOT_PR walk over ``repository.pullRequests.nodes``.
 
     NODES = ("user", "pullRequests", "nodes")
 
@@ -855,9 +826,6 @@ class EnvKnobs(unittest.TestCase):
 
 
 class CacheShape(unittest.TestCase):
-    """Impact cache maps reject structural field drift without rejecting
-    empty maps."""
-
     @staticmethod
     def total_entry(**overrides):
         entry = {"issues": 4, "merged_prs": 2,
@@ -1008,14 +976,8 @@ class HttpErrorText(unittest.TestCase):
 
 
 class FetchIssues(unittest.TestCase):
-    # The untested twin of fetch_pull_requests, which harboured a permanent
-    # data-loss bug (#3) in production while the suite stayed green. Same paging
-    # shape, same injectable gql_fn.
-
     def paged_gql(self, pages):
-        """Serve canned issue pages in order, recording every call."""
-        # Deliberately set outside __init__: fixture state owned by the fake
-        # factory, mirroring the FetchPullRequests style (triaged, see #5).
+        # Set outside __init__ on purpose: fixture state owned by the fake.
         self.calls = []  # pylint: disable=attribute-defined-outside-init
 
         def _gql(token, query, variables=None, **kw):
@@ -1049,9 +1011,8 @@ class FetchIssues(unittest.TestCase):
         self.assertEqual(self.calls[1]["cursor"], "c1")
 
     def test_repages_every_run_rather_than_caching(self):
-        # The docstring says issues are re-paged each run because they can be
-        # REOPENED — there is no cached_* parameter and no module state that
-        # lets a second run skip the fetch.
+        # Issues can be REOPENED, so no cached_* parameter or module state
+        # may let a second run skip the fetch.
         page = [{"pageInfo": {"hasNextPage": False, "endCursor": None},
                  "nodes": [{"id": "I_1"}]}]
         g = self.paged_gql(page)
@@ -1175,8 +1136,7 @@ class FmtShort(unittest.TestCase):
 
 
 class BaseCard(unittest.TestCase):
-    # The shared SVG chrome every card is built on; a breakage here breaks
-    # every widget at once.
+    # Shared chrome of every card: a breakage here breaks every widget.
     C = common.THEMES["tokyonight"]
     SVG_NS = "http://www.w3.org/2000/svg"
 

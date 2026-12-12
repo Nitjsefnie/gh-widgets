@@ -55,13 +55,11 @@ def mkdtemp(prefix=None, directory=None):
 
 
 def rmtree(path):
-    """Remove the directory and its lock now, not at exit."""
     shutil.rmtree(path, ignore_errors=True)
     _discard(path)
 
 
 def abandon(path):
-    """End a test's ownership: release, unlink, keep."""
     stream = _OWNED.pop(Path(path), None)
     if stream is None:
         raise ValueError(

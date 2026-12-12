@@ -55,7 +55,6 @@ RATCHET_DATA = frozenset({
 
 
 def github_path_matches(pattern: str, path: str) -> bool:
-    """Match the case-sensitive Actions glob subset used by these gates."""
     pieces = []
     index = 0
     while index < len(pattern):
@@ -79,7 +78,6 @@ def github_path_matches(pattern: str, path: str) -> bool:
 
 
 def classify(changed: set[str], *, capped: bool = False) -> dict[str, str]:
-    """Return run/skip for each gate, conservatively handling a capped diff."""
     decisions = {}
     for name, (kind, patterns) in GATES.items():
         if capped or (kind == "deny" and not patterns):
@@ -99,7 +97,6 @@ def classify(changed: set[str], *, capped: bool = False) -> dict[str, str]:
 
 
 def _list_items(data: Any) -> list[dict]:
-    """Flatten gh's slurped pages and validate the returned item shape."""
     if isinstance(data, dict):
         data = data.get("workflow_runs", data.get("jobs"))
     if isinstance(data, list):
@@ -135,8 +132,6 @@ def _list_items(data: Any) -> list[dict]:
 
 
 class GhTransport:
-    """Use gh with explicit no-cache headers and complete list pagination."""
-
     def __init__(self, environment: dict[str, str] | None = None):
         self.environment = environment
 
@@ -183,7 +178,6 @@ def _api(transport: Transport, path: str, *, paginate: bool = False) -> Any:
 
 
 def _filenames(data: Any) -> set[str]:
-    """Validate changed-file items, retaining both paths for a rename."""
     if not isinstance(data, list):
         raise DetectionError("changed-file response has no files list")
     names = set()
@@ -210,7 +204,6 @@ def _sha(value: Any) -> str:
 def changed_files(transport: Transport, repository: str, *, event: str,
                   sha: str, pr_number: str = "", default_branch: str = "",
                   payload: dict | None = None) -> tuple[set[str], bool]:
-    """Read the event's changed paths and report whether the diff hit its cap."""
     if REPOSITORY.fullmatch(repository) is None:
         raise DetectionError("missing or invalid GH_WIDGETS_REPOSITORY")
     if event == "pull_request":
@@ -282,7 +275,6 @@ def _tag_ref(payload: dict) -> str | None:
 def classify_event(event: str, *, transport: Transport, repository: str,
                    payload: dict, schedule: str = "", sha: str = "",
                    pr_number: str = "", default_branch: str = "") -> dict[str, str]:
-    """Classify one Actions event using its changed paths or schedule."""
     if event == "push" and _tag_ref(payload):
         return {name: "run" for name in GATES}
     if event == "workflow_dispatch":
@@ -402,12 +394,7 @@ def _write_outputs(decisions: dict[str, str], output_path: str) -> int:
 
 def ratchet_data_only(environment: dict[str, str],
                       transport: Transport | None = None) -> bool:
-    """Stop automatic push cascades only for a known data-only landed window.
-
-    Missing/new-branch before SHAs and uncertain API answers stage normally.
-    Reuse the gate detector's no-cache transport, compare cap and rename
-    handling: a rename from source into a record is still a source change.
-    """
+    # A rename from source into a record is still a source change.
     before = environment.get("GH_WIDGETS_RATCHET_BEFORE", "")
     head = environment.get("GITHUB_SHA", "")
     if not before or before == "0" * 40:

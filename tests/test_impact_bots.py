@@ -17,8 +17,6 @@ NEWEST = '2026-10-23T00:00:00Z'
 
 
 class BotAPI(CountingAPI):
-    """Two bot pages; unknown acquisitions retain the strict shared fixture."""
-
     def __init__(self):
         super().__init__()
         self.nodes = [item('live')]
@@ -113,7 +111,6 @@ class ImpactBots(unittest.TestCase):
         self.assertEqual(totals['other/repo']['bot_waterline'], NEWEST)
 
     def test_full_walk_counts_a_null_merged_at_node_without_author(self):
-        """A null mergedAt with a null author is counted, adds no bot, moves no waterline."""
         data = {'repository': {'pullRequests': {'nodes': [
             {'mergedAt': WATERLINE, 'author': {'__typename': 'Bot'}},
             {'mergedAt': None, 'author': None},

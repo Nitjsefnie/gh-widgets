@@ -1,52 +1,32 @@
-"""Acquisition and cache-fallback observability shared by the renderers.
-
-``ghwidgets_common`` loads this sibling by path and registers it in
-``sys.modules`` so path-loaded consumers share the same state as normal
-imports. Normal imports work when this directory is on the import path.
-"""
+"""Acquisition and cache-fallback observability shared by the renderers."""
 import contextlib
 import re
 from collections import namedtuple
 
 
-# Control characters that XML 1.0 forbids outright — ESC among them, which is
-# what a terminal reads as the start of an ANSI or OSC sequence. Stripped from
-# anything that reaches a terminal (SVG text) or a journal line (CacheFallback).
-# TAB, LF and CR are legal in XML and are handled where they matter.
+# Control characters XML 1.0 forbids, ESC among them (a terminal reads it as an ANSI/OSC start).
+# TAB, LF and CR are legal and handled where they matter.
 _XML_FORBIDDEN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
 class CacheFallback(namedtuple("CacheFallback", "fetched_at phase error")):
-    """A run drawing from cache because an acquisition failed.
+    """A run drawing from cache; its one journal line must name phase and cause, or different failures print identically.
 
-    Every renderer's fallback prints one line, and that line is all an
-    operator has to go on, so it names both the phase and the cause:
-    without them, different failures print byte-identical output.
-
-    ``fetched_at`` is the cache timestamp the cards are drawn from and are
-    stamped with; ``phase`` names the acquisition function that raised, the
-    same string the renderer calls it by in its own source.
+    ``fetched_at`` is the cache timestamp the cards are stamped with; ``phase`` is the raising
+    acquisition's name as the renderer's source spells it.
     """
 
     __slots__ = ()
 
     @property
     def message(self):
-        """The exception rendered as a single line: a GraphQL error carries a
-        JSON body and can span several, and this is a journal summary."""
-        # One line, and without the control characters a terminal acts on:
-        # this is the first server-supplied text to reach a journal line.
+        # One line (a GraphQL error body can span several) without terminal control characters.
         text = " ".join(_XML_FORBIDDEN.sub("", str(self.error)).split())
         return text or type(self.error).__name__
 
 
 def http_error_text(exc):
-    """An HTTPError as one journal line: status, sanitised body, rate limits.
-
-    Reads the body once — call this once per exception — caps it at 2000
-    characters, and shows only retry-after, x-ratelimit-remaining and
-    x-ratelimit-reset when present; no other header, no request data.
-    """
+    # Reads the body once, so call it once per exception. Shows only the retry and rate-limit headers, no request data.
     text = ""
     if exc.fp is not None:
         try:
@@ -64,24 +44,13 @@ def http_error_text(exc):
     return f"HTTP {exc.code}: {text}" + (f" [{', '.join(shown)}]" if shown else "")
 
 
-# The acquisition currently running, kept in a one-key dict rather than rebound
-# through `global`. A renderer whose fetch entry point wraps SEVERAL
-# acquisitions cannot hand its caller a phase name the way render.py's
-# three flat calls do, and this is how the caller gets one anyway.
+# A one-key dict, not a `global`: lets the caller of a fetch entry point wrapping several acquisitions learn which one failed.
 _LAST_ACQUISITION = {"phase": None}
 
 
 @contextlib.contextmanager
 def acquisition(phase):
-    """Label whatever is raised inside with the acquisition it failed in.
-
-    On success the previous label is restored. On failure the label STAYS, so
-    the caller reading it once the exception has propagated names the right
-    acquisition: an exception raised at the `yield` leaves the generator
-    without running the line below. The exception itself is neither wrapped
-    nor annotated — its type is what each main()'s handlers dispatch on (an
-    HTTPError from gql must still reach the HTTP branch).
-    """
+    # The exception is neither wrapped nor annotated: each main()'s handlers dispatch on its type.
     previous = _LAST_ACQUISITION["phase"]
     _LAST_ACQUISITION["phase"] = phase
     yield
@@ -90,13 +59,7 @@ def acquisition(phase):
 
 
 def take_last_acquisition():
-    """The acquisition that failed, or None — and clear the label.
-
-    Consumed rather than read, and on BOTH exits of a failed acquisition: a
-    run that falls back is about to exit, and one that propagates has no line
-    to put the name in. Either way a leftover would name this run's
-    acquisition to the next one in the same process.
-    """
+    # Cleared on read, on both exits of a failure, so a leftover never names this run's acquisition to the next in the process.
     phase = _LAST_ACQUISITION["phase"]
     _LAST_ACQUISITION["phase"] = None
     return phase

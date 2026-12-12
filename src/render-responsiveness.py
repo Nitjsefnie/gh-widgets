@@ -1,71 +1,5 @@
 #!/usr/bin/env python3
-"""
-gh-widgets — render the self-hosted "External Responsiveness" SVG.
-
-Writes ONE SVG to GH_WIDGETS_OUT_DIR:
-  responsiveness.svg   one ranked table of the external repos where we do
-                       high-volume work AND get fast turnaround: per repo,
-                       n = PRs authored by the account that are merged or
-                       still open, and t = the TRIMMED-MEAN hours they waited
-                       — to the merge, or to NOW for one still open. Score:
-                       n**gamma * 1/(1 + t/half_life) with gamma 0.5 and
-                       half_life 24 h — i.e. volume with diminishing
-                       returns, damped by how long a typical PR sits.
-                       The score is DISPLAYED rescaled so the leader reads
-                       SCORE_MAX (10.00) and the rest keep their ratios to
-                       it; the ranking and the bars are unaffected.
-
-This renderer uses the unit's shared authored acquisition when available;
-standalone runs fetch identity and PRs live through common.fetch_pull_requests.
-It merges the result into render-impact.py's cache, without running the
-expensive per-repo git-blame walk. The hourly unit runs impact first.
-
-Merging, not overwriting, is the whole hazard of writing to a cache someone
-else owns. This script replaces the PR half and preserves every other key
-byte-for-byte — above all `ourloc`, the git-blame result render-impact.py
-cannot cheaply rebuild. common.merge_cache does the load-modify-write inside
-one cache_lock hold so a concurrent render-impact save cannot be discarded,
-and it writes via a temp file plus os.replace so a partial cache is never
-observable. render-impact.py's own `fetched_at` is deliberately left alone:
-it stamps THAT script's fetch, and moving it would under-report how old
-`ourloc` is. This script stamps `prs_fetched_at` instead.
-
-Merged PRs are frozen in that cache, so a cache written before their
-timestamps existed yields nodes with no createdAt/mergedAt until
-`render-impact.py --resync` refetches them (the weekly resync timer does).
-Those PRs are counted as skipped and reported on stdout, rather than quietly
-shortening a repo's history.
-
-Configuration (env vars or CLI flags, in that order of precedence):
-  GH_WIDGETS_GH_USER  (required) GitHub username
-  GH_TOKEN    (required) Personal access token with `public_repo`. `read:user`
-              is NOT needed: identity comes from login + databaseId + orgs.
-              (or --token-file / GH_WIDGETS_GH_TOKEN_FILE)
-  GH_WIDGETS_OUT_DIR  where to write the SVG (default: ./widgets)
-  GH_WIDGETS_CACHE_FILE  the PR cache, shared with render-impact.py
-              (default: /var/lib/gh-widgets/impact-cache.json)
-  GH_WIDGETS_THEME  tokyonight (default) | catppuccin | gruvbox | github-dark
-
-  GH_WIDGETS_GH_EXTRA_INSIDERS  extra owner logins that are ours (comma-sep)
-  GH_WIDGETS_RESP_GAMMA         volume exponent       (default 0.5)
-  GH_WIDGETS_RESP_HALF_LIFE_H   hours at speed 0.5    (default 24.0)
-  GH_WIDGETS_RESP_MIN_PRS       PRs ranked            (default 3)
-
-Who counts as external is DERIVED from the token's own account (login + orgs +
-GH_WIDGETS_GH_EXTRA_INSIDERS) via common.fetch_identity, exactly as
-render-impact.py derives it — so a cache carrying no insider set is not a
-hard error, it is simply not consulted. Only the degraded path below still
-reads the cached set. GH_WIDGETS_GH_EXTRA_INSIDERS must match
-render-impact.py's, and both write the derived set into the same cache key.
-
-Fails gracefully, same contract as the other two renderers: a failed fetch
-renders from the cache, prints one line naming the acquisition that failed
-and the error it raised, leaves the cache untouched, and exits 0. With no
-usable cache to fall back on it exits non-zero and the previously rendered
-SVG keeps serving.
-
-Deps: Python stdlib only. Requires Python 3.9+.
-"""
+"""gh-widgets: render the self-hosted "External Responsiveness" SVG."""
 import argparse
 import importlib.util
 import os
@@ -78,7 +12,6 @@ from pathlib import Path
 
 
 def _load_common():
-    """Load ghwidgets_common.py from beside this script — see render.py."""
     path = Path(__file__).resolve().with_name("ghwidgets_common.py")
     if not path.exists():
         raise SystemExit(
@@ -98,17 +31,15 @@ common = _load_common()
 REQUIRED_COMMON = 20
 common.check_version(REQUIRED_COMMON)
 
-# The cache is shared with render-impact.py; this is the schema version THAT
-# script writes, since it writes the sections this one does not. Pinned (and
-# tested) rather than accepted blindly: writing a newer layout's keys into an
-# older one would corrupt it instead of failing.
+# The cache is shared with render-impact.py and this is the schema version it writes; writing a
+# newer layout's keys into an older one would corrupt it instead of failing.
 IMPACT_CACHE_VERSION = 1
 DEFAULT_CACHE_FILE = "/var/lib/gh-widgets/impact-cache.json"
 
 TOP_N = 10
 STALE_AFTER_H = 24        # cache older than this earns the stamp
 
-# Re-exported so call sites stay short and patchable, same as render-impact.py.
+# Re-exported so call sites stay short and patchable.
 FONT = common.FONT
 THEMES = common.THEMES
 gql = common.gql
@@ -121,13 +52,6 @@ Scored = namedtuple("Scored", "score n hours repo")
 
 
 def metric_knobs():
-    """The ranking knobs, read from the environment at call time.
-
-    Defaults are the values validated when the metric was designed; they are
-    configurable so a run can be re-scored without editing source, NOT because
-    they are expected to change. An unparseable value aborts the run rather
-    than silently reverting to the default — see common.env_float.
-    """
     return {
         "gamma":     common.env_float("GH_WIDGETS_RESP_GAMMA", 0.5),
         "half_life": common.env_float("GH_WIDGETS_RESP_HALF_LIFE_H", 24.0),
@@ -136,31 +60,21 @@ def metric_knobs():
 
 
 def fetch_pull_requests(token, login, cached_prs=None, max_pages=1000):
-    """Thin wrapper over the shared implementation, passing THIS module's
-    `gql` so a test patch of it still intercepts the calls."""
+    # Passes this module's `gql` so a test patch of it still intercepts the calls.
     return common.fetch_pull_requests(token, login, cached_prs, max_pages,
                                       gql_fn=gql)
 
 
 def fetch_prs(token, user, cached_prs):
-    """Resolve identity and fetch the account's authored PRs.
-
-    Identity first, and from the token's own account: the insider set decides
-    which repos count as external, and deriving it here is what lets this
-    script run without waiting for render-impact.py to write one into the
-    cache. Returns (insiders, prs, prs_by_id) — the keyed mapping is what gets
-    persisted, matching what render-impact.py stores under the same key.
-    """
+    # The insider set is derived from the token's account, so this script need not wait for render-impact.py to cache one.
+    # prs_by_id is what gets persisted, matching render-impact.py's key.
     with common.timing.track("phase", "load_share"):
         shared = common.share.load(user)
     if shared is not None:
         prs = shared["prs"]
         return (frozenset(shared["identity"]["insiders"]), prs,
                 {node["id"]: node for node in prs})
-    # Two acquisitions, not one: each is wrapped in `common.acquisition` so
-    # the caller's fallback line can name the one that raised rather than this
-    # function, which is what the line can only do when the failure came from
-    # outside both.
+    # Each acquisition is wrapped so the caller's fallback line names the one that raised.
     with common.acquisition("fetch_identity"):
         me = common.fetch_identity(token, user, gql_fn=gql)
     with common.acquisition("fetch_pull_requests"):
@@ -169,31 +83,14 @@ def fetch_prs(token, user, cached_prs):
 
 
 def parse_ts(s):
-    """ISO-8601 from the API ('2026-08-01T12:00:00Z') -> datetime.
-
-    fromisoformat only learned to read the trailing Z in 3.11, and this repo
-    supports 3.9+, so the offset is spelled out.
-    """
+    # fromisoformat reads a trailing Z only from 3.11 and this repo supports 3.9+.
     return datetime.fromisoformat(str(s).replace("Z", "+00:00"))
 
 
 def turnaround_hours(node, now):
-    """Hours the PR waited: creation to merge, or creation to `now` if it is
-    still open. None if the cache cannot say.
-
-    An open PR is counted at its CURRENT age on purpose. Scoring merges alone
-    measures only the requests that were eventually answered, so a repo that
-    never answers at all looks perfect — it has no slow merges — while one
-    that answers late looks worse than it is. A PR still sitting there is the
-    repo's turnaround, measured so far, and it lengthens on every render until
-    somebody acts on it.
-
-    closedAt stands in for a missing mergedAt: for a merged PR they are the
-    same instant, and the cache can hold a node that was last fetched while
-    the PR was still open (fetch_pull_requests infers the merge from the PR
-    leaving the OPEN/CLOSED result set, which leaves both timestamps unset
-    until the next MERGED sweep or --resync).
-    """
+    # An open PR counts at its current age: scoring merges alone would make a repo that never answers look perfect.
+    # closedAt stands in for a missing mergedAt: fetch_pull_requests infers a merge from the PR
+    # leaving the OPEN/CLOSED set, leaving both timestamps unset until the next MERGED sweep or --resync.
     created = node.get("createdAt")
     if not created:
         return None
@@ -205,21 +102,12 @@ def turnaround_hours(node, now):
     else:
         end = now
     hours = (end - parse_ts(created)).total_seconds() / 3600
-    return max(hours, 0.0)  # clock skew must not manufacture a negative wait
+    return max(hours, 0.0)  # clock skew
 
 
 def turnaround_by_repo(prs, insiders, now=None):
-    """{repo: [hours, ...]} over merged AND still-open PRs in external repos,
-    plus the count of those the cache carries no usable timestamps for.
-
-    A PR that is closed without merging is neither: it was answered, with a
-    no, and its wait says nothing about how long this repo leaves work
-    hanging.
-
-    The skipped count is returned rather than swallowed: it is the difference
-    between "this repo is slow" and "we do not know yet", and the card says
-    which it is.
-    """
+    # Closed-unmerged PRs are excluded: they were answered, so their wait says nothing about hanging work.
+    # Merged PRs frozen in a cache from before timestamps existed have none until `render-impact.py --resync`; they are counted as skipped.
     now = now or datetime.now(timezone.utc)
     by_repo = {}
     skipped = 0
@@ -238,11 +126,7 @@ def turnaround_by_repo(prs, insiders, now=None):
 
 
 def _percentile(sorted_values, q):
-    """Linear-interpolation percentile on a sorted sequence.
-
-    q is in [0, 1].  Equivalent to numpy.percentile(..., method="linear"):
-    index = (n - 1) * q, then interpolate between the neighbouring elements.
-    """
+    # Matches numpy.percentile(..., method="linear"); q is in [0, 1].
     n = len(sorted_values)
     if n == 0:
         raise ValueError("percentile of empty sequence")
@@ -258,11 +142,6 @@ def _percentile(sorted_values, q):
 
 
 def trimmed_mean(values):
-    """Arithmetic mean of values inside the p10..p90 range (inclusive).
-
-    Falls back to the plain arithmetic mean of all values when the list has
-    fewer than 4 values or when the trim would select an empty set.
-    """
     if len(values) < 4:
         return sum(values) / len(values)
     sorted_values = sorted(values)
@@ -275,34 +154,18 @@ def trimmed_mean(values):
 
 
 def volume(n, knobs):
-    """PR count with diminishing returns, mirroring the live-code table's
-    gamma in render-impact.py: the 30th PR in a repo says less about the
-    relationship than the 3rd did. Open PRs count here too, but they drag
-    their own weight: each one enters the turnaround at its full current age,
-    and the speed damping falls off far faster than gamma 0.5 climbs."""
+    # Diminishing returns, like the live-code gamma in render-impact.py.
     return n ** knobs["gamma"]
 
 
 def speed(hours, knobs):
-    """Turnaround damping: 1.0 for an instant merge, 0.5 at the half-life
-    (24 h), 0.25 at three times it. Hyperbolic rather than exponential so a
-    genuinely slow repo still scores something instead of vanishing."""
+    # Hyperbolic rather than exponential so a slow repo still scores something.
     return 1.0 / (1.0 + hours / knobs["half_life"])
 
 
 def responsiveness_rows(by_repo, knobs):
-    """Rank repos by volume(n) * speed(trimmed-mean turnaround).
-
-    The turnaround is a TRIMMED MEAN over the p10..p90 range, deliberately.
-    It keeps the bulk of PRs that define the typical experience while
-    discarding the worst holiday-weekend outliers that dominate a plain mean.
-    For very small samples (fewer than 4 PRs) it falls back to the plain mean
-    so the trim never collapses to a single value or an empty set.
-
-    Repos below the floor are not ranked at all: a summary over one or two
-    samples is not an estimate of anything. Returns (rows, excluded_repos,
-    excluded_prs) so the card can disclose the tail instead of hiding it.
-    """
+    # Trimmed mean (p10..p90) drops holiday-weekend outliers; under 4 PRs it is the plain mean.
+    # Repos below the floor are unranked: one or two samples estimate nothing.
     rows, excluded_repos, excluded_prs = [], 0, 0
     for repo, hours in by_repo.items():
         if len(hours) < knobs["min_prs"]:
@@ -312,16 +175,12 @@ def responsiveness_rows(by_repo, knobs):
         t = trimmed_mean(hours)
         rows.append(Row(volume(len(hours), knobs) * speed(t, knobs),
                         len(hours), t, repo))
-    # Ties: more merged PRs first, then repo name, so the order is total and
-    # a re-render cannot reshuffle equal rows.
+    # Total order on ties, so a re-render cannot reshuffle equal rows.
     rows.sort(key=lambda r: (-r.raw, -r.n, r.repo))
     return rows, excluded_repos, excluded_prs
 
 
 def rescale(rows):
-    """Restate the raw scores so the leader reads exactly SCORE_MAX and the
-    rest keep their ratios to it — the same display convention as the impact
-    card's sections."""
     if not rows:
         return []
     best = rows[0].raw or 1
@@ -330,11 +189,7 @@ def rescale(rows):
 
 
 def fmt_duration(hours):
-    """Human-readable turnaround: '12 min' / '3.1 h' / '2.4 d'.
-
-    Each boundary is decided on the ROUNDED value, so the card never prints
-    '60 min' or '24.0 h' — the unit changes exactly when the number would.
-    """
+    # Boundaries use the rounded value, so the card never prints '60 min' or '24.0 h'.
     minutes = round(hours * 60)
     if minutes < 60:
         return f"{minutes} min" if minutes else "<1 min"
@@ -360,13 +215,7 @@ def render_rows(C, y, scored):
 
 
 def render_responsiveness(C, scored):
-    """The card is a leaderboard, so it shows the leaders and nothing else.
-
-    The floor and the top-N cut are deliberately NOT disclosed here: this is a
-    personal stat card, "top N" is self-evident, and the counts belong in the
-    run's output where an operator looks, not on the graphic. They are printed
-    by main().
-    """
+    # The floor and top-N cut are deliberately not on the card; main() prints them.
     y = 88
     body = f"""
   <text x="20" y="34" fill="{C['gold']}" font-size="14" font-weight="600">external responsiveness</text>
@@ -374,7 +223,6 @@ def render_responsiveness(C, scored):
   <line x1="20" y1="64" x2="{CARD_W - 20}" y2="64" stroke="{C['border']}"/>"""
     parts, y = render_rows(C, y, scored)
     body += "\n  " + "\n  ".join(parts)
-    # No closing rule: the card ends on its last row, like impact.svg.
     if scored:
         measured_prs = sum(row.n for row in scored)
         median_wait = statistics.median(row.hours for row in scored)
@@ -424,20 +272,8 @@ def parse_args():
 
 
 def read_impact_cache(path, user):
-    """(prs, insiders, fetched_at) from the cache, or None when the cache
-    cannot stand in — for the DEGRADED path only, a run whose fetch failed.
-
-    None rather than an error of its own: the caller re-raises the FETCH's
-    exception, which says what actually went wrong (HTTP 401, a timeout)
-    instead of burying it under a complaint about the cache. Exiting non-zero
-    leaves the last good SVG in place, same contract as the other renderers.
-
-    A cache with no insider set is usable: identity comes from live or
-    unit-shared data on each run, and a fetch failure is not a reason to
-    refuse to render. It degrades to the account itself for one render —
-    which can over-report externals until the next successful run repairs
-    it — exactly as render-impact.py does on the same path.
-    """
+    # Degraded path only. Returns None rather than raising so the caller re-raises the fetch's own error.
+    # A cache with no insider set degrades to the account itself for one render, which can over-report externals.
     cache = common.load_cache(path, IMPACT_CACHE_VERSION)
     if not cache or not cache.get("prs"):
         return None
@@ -447,17 +283,8 @@ def read_impact_cache(path, user):
 
 
 def update_pr_cache(path, insiders, prs_by_id):
-    """Merge the freshly fetched PR half into the shared cache.
-
-    ONLY the keys this script owns are written; `issues`, `totals` and above
-    all `ourloc` — the git-blame result render-impact.py produces — are carried
-    through untouched by common.merge_cache, which does the whole read-modify-write
-    under the cache lock.
-
-    `fetched_at` is one of the keys left alone: it is render-impact.py's stamp
-    for the sections THIS script does not refresh, and moving it hourly would
-    make a stale `ourloc` look fresh. The PR half gets its own stamp.
-    """
+    # Only the PR half is written; `ourloc` (the git-blame result render-impact.py cannot cheaply rebuild) and the other keys pass through.
+    # `fetched_at` stays render-impact.py's: moving it would make a stale `ourloc` look fresh, so this script stamps `prs_fetched_at`.
     return common.merge_cache(path, IMPACT_CACHE_VERSION, {
         "prs_fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "insiders": sorted(insiders),
@@ -466,17 +293,8 @@ def update_pr_cache(path, insiders, prs_by_id):
 
 
 def cache_is_stale(fetched_at, now=None):
-    """True when the cache is old enough that the card should say so.
-
-    Reached only on the degraded path, where the card is drawn from the last
-    cached fetch. The PR data refreshes hourly, so a cache past a day means
-    roughly a day of consecutive failed runs — a real outage rather than the
-    single blip a stamp would only add noise to.
-
-    A stamp ahead of now — a backward clock correction — is stale at once:
-    negative age is not freshness, and the overshoot would otherwise hold the
-    badge off for exactly as long as the clock was wrong.
-    """
+    # PR data refreshes hourly, so a day-old cache means a real outage, not a blip.
+    # A stamp ahead of now (clock set back) is stale at once, else the badge stays off while the clock is wrong.
     if not fetched_at:
         return False
     try:
@@ -488,11 +306,7 @@ def cache_is_stale(fetched_at, now=None):
 
 
 def build_card(C, prs, insiders, knobs):
-    """Score the PRs and render the card.
-
-    Returns (svg, notes) — `notes` is what the card deliberately does not say,
-    carried out to the run's stdout instead.
-    """
+    # `notes` carries out to stdout what the card deliberately does not say.
     by_repo, skipped = turnaround_by_repo(prs, insiders)  # ages open PRs to now
     rows, excluded_repos, excluded_prs = responsiveness_rows(by_repo, knobs)
     scored = rescale(rows)[:TOP_N]
@@ -503,11 +317,6 @@ def build_card(C, prs, insiders, knobs):
 
 
 def load_inputs(args, token):
-    """Fetch the PRs (updating the shared cache) or, on failure, recover them
-    from that cache. Returns (prs, insiders, fallback), where `fallback` is
-    None after a live fetch and otherwise carries the cached fetch time plus
-    the acquisition that failed.
-    """
     cache = common.load_cache(args.cache_file, IMPACT_CACHE_VERSION)
     try:
         insiders, prs, prs_by_id = fetch_prs(token, args.user, cache.get("prs") or None)
@@ -516,20 +325,15 @@ def load_inputs(args, token):
                                              gql, common.timing_sleep, dropped_from="the responsiveness card")
         prs = [n for n in prs if n["repository"]["nameWithOwner"] in public]
     except Exception as exc:
-        # Durability layer: a failed fetch (after gql's retries) renders from
-        # the cache and exits 0 — but only with a usable cache. Without one,
-        # exiting non-zero with the fetch's own error is still correct. The
-        # cache is never written on this path: what it holds is the only data
-        # there is.
+        # A failed fetch renders from the cache and exits 0, but only with a usable one.
+        # The cache is never written on this path: it holds the only data there is.
         cached = read_impact_cache(args.cache_file, args.user)
         if cached is None:
-            # Nothing here will carry the name, so drop the label.
+            # Nothing will carry the label, so drop it.
             common.take_last_acquisition()
             raise
         prs, insiders, stale = cached
-        # fetch_prs is two acquisitions; the label the failing one left behind
-        # names it. `fetch_prs` itself is the honest name when the failure
-        # came from outside both.
+        # "fetch_prs" names a failure from outside both acquisitions.
         fallback = common.CacheFallback(stale, common.take_last_acquisition() or "fetch_prs", exc)
     else:
         update_pr_cache(args.cache_file, insiders, prs_by_id)
@@ -539,8 +343,6 @@ def load_inputs(args, token):
 
 @common.timed_run('render-responsiveness')
 def main():
-    # Time live PR acquisition or fallback net of shared GraphQL waits;
-    # acquisition labels and card stamps retain their existing meaning.
     args, token = parse_args()
 
     C = THEMES[args.theme]
@@ -553,10 +355,7 @@ def main():
     with common.timing.track('phase', 'render_svg'):
         svg, notes = build_card(C, prs, insiders, metric_knobs())
     if stale and cache_is_stale(stale):
-        # The stamp is a CAVEAT, not a label: it appears only when the data is
-        # old enough to mislead. A successful hourly fetch carries no stamp at
-        # all, and neither does one blip recovered from a cache written an
-        # hour ago.
+        # The stamp is a caveat shown only when the data is old enough to mislead.
         svg = stamp_cache_notice(C, svg, stale)
     atomic_write_text(out / "responsiveness.svg", svg)
 
@@ -568,9 +367,7 @@ def main():
     else:
         print(f"wrote {out}/responsiveness.svg "
               f"(showing {notes['shown']} of {notes['ranked']} ranked)")
-    # What the card does not say, said here instead: an operator checking a
-    # thin-looking board needs to know whether repos fell below the floor or
-    # simply had no cached merge time.
+    # Tells an operator of a thin board whether repos fell below the floor or lacked a cached merge time.
     if notes["excluded_repos"]:
         print(f"  {plural(notes['excluded_repos'], 'repo')} "
               f"({plural(notes['excluded_prs'], 'PR')}) below the "

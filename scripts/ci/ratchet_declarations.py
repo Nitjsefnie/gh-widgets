@@ -28,7 +28,6 @@ class DeclarationError(ValueError):
 
 
 def _load_baseline():
-    """Load the sibling validator by path, as compare_counters.py does."""
     path = Path(__file__).resolve().with_name("baseline.py")
     spec = importlib.util.spec_from_file_location("ghw_carrier_baseline", path)
     if spec is None or spec.loader is None:
@@ -49,7 +48,6 @@ _TRIM_REMEDY = (
 
 
 def interpreter_move(old, new, running=None):
-    """Return (from, to) when the head moved the interpreter, else None."""
     if "interpreter" not in new:
         if "interpreter" in old:
             raise RuntimeError(f"{DOCUMENT} drops the base's `interpreter`")
@@ -65,7 +63,6 @@ def interpreter_move(old, new, running=None):
 
 def derive_raises(old, new, subjects, window="the judged window",
                   running=None):
-    """Return the raised slots a subject or an interpreter move admits."""
     move = interpreter_move(old, new, running)
     moved = baseline.raised_entries(old, new)
     # A None `was` is an entry the base never recorded, which no subject
@@ -124,7 +121,6 @@ def _git(cwd, args):
 
 
 def collect_window(cwd, base, head):
-    """Read the folded subject of every commit in base..head."""
     if _git(cwd, ['rev-parse', '--is-shallow-repository']).strip() != 'false':
         raise RuntimeError("the raise check requires full history; fetch the "
                            "base and head ancestry before judging the window")

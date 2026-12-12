@@ -1,9 +1,4 @@
-"""Integration tests for install.sh transaction rollback.
-
-All installs run against TemporaryDirectory destinations. The units test
-redirects UNIT_DIR and supplies a fake systemctl, so it never touches the
-host's service manager or system unit directory.
-"""
+"""install.sh rollback tests; the units test fakes systemctl and redirects UNIT_DIR off the host."""
 
 import os
 import re
@@ -40,7 +35,6 @@ UNIT_NAMES = (
 
 
 def copy_installation(source_dir, with_units=False):
-    """Copy the installer and its declared source files into a fixture."""
     source_dir.mkdir(parents=True)
     shutil.copy2(INSTALL, source_dir / "install.sh")
     for source_name in RENDERER_SOURCES:
@@ -56,7 +50,6 @@ def copy_installation(source_dir, with_units=False):
 
 
 def run_install(script, destination, *args, env=None):
-    """Run an installer copy with its destination as the working directory."""
     return subprocess.run(
         [str(script), *args, str(destination)],
         cwd=destination,
@@ -76,7 +69,6 @@ def assert_no_transaction_files(test_case, destination):
 
 
 def old_renderer_set(destination):
-    """Seed and return a runnable previous renderer set."""
     previous = {}
     for source_name, installed_name in RENDERER_SOURCES.items():
         content = (ROOT / source_name).read_bytes()
@@ -93,7 +85,6 @@ def read_files(directory, names):
 
 
 def source_renderer_bytes(source_dir):
-    """Return the source bytes keyed by each installed renderer name."""
     return {
         installed_name: (source_dir / source_name).read_bytes()
         for source_name, installed_name in RENDERER_SOURCES.items()
@@ -105,8 +96,6 @@ def source_renderer_bytes(source_dir):
     "install.sh uses POSIX shell syntax and this class executes it directly",
 )
 class TestRendererInstall(unittest.TestCase):
-    """The runner and renderer deployment files install or roll back together."""
-
     def setUp(self):
         # pylint: disable=consider-using-with
         self.temp_dir = _ghw_temp.tempdir(
@@ -203,12 +192,9 @@ class TestRendererInstall(unittest.TestCase):
     "install.sh --units checks for root; run this isolated fake-systemctl test as root",
 )
 class TestUnitInstallRollback(unittest.TestCase):
-    """Unit installs verify scratch files and preserve timer enablement."""
-
     # pylint: disable=too-many-locals
     def make_fixture(self, root, timer_states, corrupt_unit=True, seed_units=True,
                      python=sys.executable):
-        """Make an isolated unit installation and a stateful systemctl fake."""
         source_dir = root / "src"
         script = copy_installation(source_dir, with_units=True)
         for name in ("gh-widgets.service", "gh-widgets-resync.service"):
@@ -318,7 +304,6 @@ class TestUnitInstallRollback(unittest.TestCase):
         }
 
     def run_fixture(self, fixture):
-        """Run the fixture installer and return its output and fake state."""
         proc = run_install(
             fixture["script"], fixture["renderer_dir"], "--units",
             env=fixture["env"],
@@ -326,7 +311,6 @@ class TestUnitInstallRollback(unittest.TestCase):
         return proc
 
     def timer_states(self, fixture):
-        """Read timer state left by fake systemctl."""
         return {
             timer: (fixture["timer_state_dir"] / timer).read_text(
                 encoding="utf-8")
@@ -334,12 +318,10 @@ class TestUnitInstallRollback(unittest.TestCase):
         }
 
     def systemctl_calls(self, fixture):
-        """Read fake systemctl calls, or return an empty log."""
         log = fixture["log"]
         return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
 
     def assert_timer_snapshot_fails_closed(self, response):
-        """Check an invalid is-enabled result aborts before unit deployment."""
         with _ghw_temp.tempdir(prefix="ghwidgets-units-query-error-") as temp:
             fixture = self.make_fixture(
                 Path(temp),
