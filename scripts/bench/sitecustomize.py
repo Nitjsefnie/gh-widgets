@@ -15,8 +15,6 @@ TOTALS_ALIAS = re.compile(
 
 
 class FixtureResponse:
-    """The small urlopen response surface used by the renderers."""
-
     def __init__(self, body):
         self._stream = io.BytesIO(body)
         self.headers = {}
@@ -82,7 +80,7 @@ def _dispatch_totals(compact, payload_dir):
 
 
 def _repository_pr_authors(variables, payload_dir):
-    """All benchmark repository PRs are human-authored; page the raw total."""
+    # Every benchmark repository PR is human-authored.
     repo = f"{variables['owner']}/{variables['name']}"
     count = _read_json(payload_dir, "totals.json")[repo]["merged_prs"]
     offset = int(variables.get("cursor") or 0)
@@ -97,7 +95,6 @@ def _repository_pr_authors(variables, payload_dir):
 
 
 def _pull_requests_page(compact, variables, payload_dir):
-    """The pullRequests connection page this query asks for."""
     payload = _read_json(payload_dir, "pull-requests.json")
     state_match = re.search(r"states\s*:\s*\[([^\]]+)\]", compact)
     states = set()
@@ -111,9 +108,7 @@ def _pull_requests_page(compact, variables, payload_dir):
 
 
 def _page_for_cursor(pages, cursor, what):
-    """The connection page `cursor` asks for: no cursor is page one, and an
-    unrecognised one raises rather than serving something the renderer would
-    merge as if it were the page it asked for."""
+    # An unrecognised cursor raises: a wrong page would be merged as the requested one.
     page_index = 0 if cursor is None else 1
     if page_index >= len(pages):
         raise RuntimeError(f"unknown offline {what} cursor: {cursor!r}")
@@ -121,17 +116,12 @@ def _page_for_cursor(pages, cursor, what):
 
 
 def _issues_page(variables, payload_dir):
-    """The issues connection page this query asks for."""
     pages = _read_json(payload_dir, "issues.json")["pages"]
     return _page_for_cursor(pages, variables.get("cursor"), "issue")
 
 
 def _dispatch_profile_orgs(variables, payload_dir):
-    """ORG_QUERY: the account's own fields plus a paged org connection.
-
-    Its own payload, because identity.json models the identity query and
-    carries no followers — which this query selects.
-    """
+    # Own payload: identity.json carries no followers, which this query selects.
     payload = _read_json(payload_dir, "profile-orgs.json")
     pages = payload["user"]["organizations"]["pages"]
     connection = _page_for_cursor(pages, variables.get("cursor"),
@@ -155,10 +145,8 @@ def _graphql_dispatch(request, parsed_url, payload_dir):
                        "pageInfo": {"hasNextPage": False}, "nodes": []}}})
         return _json_bytes({"data": profile})
     if "followers" in compact and "repositories" not in compact:
-        # ORG_QUERY: the profile's own fields and the org connection, with no
-        # repository connection beside them. That absence is what keeps this
-        # branch off REPO_QUERY and off the single combined profile query the
-        # baseline release still sends.
+        # ORG_QUERY. No repositories field keeps this off REPO_QUERY and off
+        # the combined profile query the baseline release still sends.
         return _dispatch_profile_orgs(variables, payload_dir)
     if ("databaseId" in compact or
             ("organizations" in compact and "repositories" not in compact) or
@@ -167,7 +155,6 @@ def _graphql_dispatch(request, parsed_url, payload_dir):
     if "contributionCalendar" in compact:
         return _json_bytes({"data": _read_json(payload_dir, "calendar.json")})
     if "pullRequests(" in compact or "issues(" in compact:
-        # Both are a single page of a paged connection; only the page differs.
         if "pullRequests(" in compact:
             field = "pullRequests"
             connection = _pull_requests_page(compact, variables, payload_dir)
@@ -179,7 +166,6 @@ def _graphql_dispatch(request, parsed_url, payload_dir):
 
 
 def dispatch(request, payload_dir):
-    """Return fixture bytes for api.github.com, else None for pass-through."""
     parsed_url = urllib.parse.urlsplit(_request_url(request))
     if parsed_url.hostname != "api.github.com":
         return None
@@ -195,7 +181,6 @@ def dispatch(request, payload_dir):
 
 
 def install():
-    """Install the network shim when imported by Python as sitecustomize."""
     original = urllib.request.urlopen
     if getattr(original, "_gh_bench_shim", False):
         return

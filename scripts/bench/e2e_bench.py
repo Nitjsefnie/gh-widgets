@@ -28,18 +28,13 @@ WORKLOADS = (
      ("responsiveness.svg",), "impact-cache.json"),
 )
 DEAD_PROXY = "http://127.0.0.1:9"
-# The JUnit classname, and therefore the first half of every node id this
-# harness emits. compare_counters.py reconstructs it from the classname and
-# the testcase name, so the two must agree; the speed workflow asks this
-# module for its workload list by --list-workloads rather than hard-coding
-# names, which is only safe because they come from here.
+# First half of every node id; compare_counters.py rebuilds it from classname
+# and testcase name, so they must agree.
 JUNIT_CLASSNAME = "e2e"
 
 
 def _load_counter():
-    """Import scripts/ci/counter.py by path, the way the renderers load
-    ghwidgets_common.py. scripts/ci has no __init__.py and must not grow one:
-    it holds standalone entry points, not an importable library."""
+    # By path: scripts/ci has no __init__.py and must not grow one.
     path = Path(__file__).resolve().parent.parent / "ci" / "counter.py"
     if not path.is_file():
         raise SystemExit(f"error: cannot find the counter at {path}")
@@ -55,18 +50,10 @@ counter = _load_counter()
 
 
 def workload_name(name):
-    """The JUnit testcase name for a workload — the `bench.` half of its id."""
     return f"bench.{name}"
 
 
 def workload_node_id(name):
-    """The node id the comparator computes for a workload name.
-
-    Both halves of it come from this module: the classname is the constant
-    above and the testcase name is what _run_workload writes, so the gate
-    compares the names --list-workloads prints against the names the
-    reports actually carry.
-    """
     return f"{JUNIT_CLASSNAME}::{workload_name(name)}"
 
 
@@ -135,15 +122,8 @@ def _prepare_cache(run_dir, fixture_root, pristine_cache):
 
 
 def _run_renderer(renderer, repo_root, env, metric=None):
-    """Run one renderer and report what it COST, not how long it took.
-
-    Both counter paths raise the trio this function already handled for
-    a bare subprocess.run — TimeoutExpired, OSError, and CounterError — so a
-    renderer that cannot even be measured lands in the same JUnit failure path
-    as one that ran and failed. The dispatch follows the job's one probe:
-    statement_count measures the deterministic counter, anything else the
-    raw CPU path. `time` is the counter; `wall` is the smoke gate's input.
-    """
+    # `time` is the counter; `wall` is the smoke gate's input. A renderer that
+    # cannot be measured lands in the same failure path as one that failed.
     result = {"time": 0.0, "metric": "", "wall": 0.0,
               "failure": None, "stdout": "", "stderr": ""}
     try:
@@ -196,7 +176,6 @@ def _validate_live_result(result, out_dir, expected_svgs):
 
 
 def _validate_impact_refresh(result, cache_file, fixture_root):
-    """Require every stale LOC entry to refresh from its local mirror."""
     try:
         manifest = json.loads((fixture_root / "payloads" /
                               "manifest.json").read_text(encoding="utf-8"))
@@ -244,25 +223,11 @@ def _run_workload(side, repo_root, round_number, work_root, fixture_root,
               "wall": 0.0, "skipped": False,
               "failure": None, "stdout": "", "stderr": ""}
     if not renderer.is_file():
-        # The two sides disagree on purpose, and that asymmetry is the whole
-        # point of the check.
-        #
-        # HEAD: a shipped renderer that is not in this commit's checkout was
-        # renamed, retired, or the checkout is incomplete. Reporting a skip
-        # lets the comparator drop the workload from its intersection, so the
-        # speed gate goes on measuring one fewer program and still calls it a
-        # pass — a gate that measures fewer things than it claims is
-        # decorative. Fail loudly instead.
-        #
-        # BASE: retained for comparing a checkout against another — a
-        # rollback rehearsal, a local before/after. The tests.yml speed job
-        # does not drive it: the gate measures HEAD alone against the committed
-        # baseline document, and there is no base checkout to run it against.
-        # The asymmetry stays because it is still the right answer for a
-        # side-by-side comparison: a workload that exists only in the newer
-        # checkout is a new-since-baseline workload, not a missing one, and
-        # failing it on both sides would make every commit that adds a
-        # renderer red.
+        # The sides differ on purpose. HEAD fails: a skip would let the comparator
+        # drop the workload and the gate would measure one fewer program yet pass.
+        # BASE skips: for side-by-side comparison (the speed job drives HEAD only),
+        # a workload only in the newer checkout is new, not missing, and failing
+        # it would redden every commit that adds a renderer.
         if side == "head":
             result["failure"] = (
                 f"{script_name} is missing from the head checkout "
@@ -361,11 +326,8 @@ def _append_failure(existing, message):
 def _write_junit(path, results):
     metrics = {result["metric"] for result in results if result["metric"]}
     if len(metrics) > 1:
-        # Every workload in one run is measured by one instrument, because the
-        # job exported GH_WIDGETS_GH_COUNTER_METRIC from a single probe. Two names
-        # here
-        # means the probe was not the single authority it is supposed to be,
-        # and a suite carrying two instruments has no total.
+        # One run is measured by one instrument (GH_WIDGETS_GH_COUNTER_METRIC
+        # from a single probe); two means a total across them is meaningless.
         raise SystemExit(
             "error: one run recorded two instruments (" +
             ", ".join(sorted(metrics)) +
@@ -402,7 +364,6 @@ def _write_junit(path, results):
 
 
 def _resolve_environment(parser: argparse.ArgumentParser, args):
-    """Validate the paths a run needs, and return them resolved."""
     repo_root = args.repo_root.resolve()
     fixture_value = os.environ.get("GH_WIDGETS_GH_BENCH_FIXTURE_ROOT")
     if not fixture_value:
@@ -427,22 +388,16 @@ def _resolve_environment(parser: argparse.ArgumentParser, args):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
 
-    # --list-workloads is answered from the module-level WORKLOADS tuple
-    # before the parser exists, because every other flag here is required
-    # and because the question it answers — what is the shipped renderer
-    # set? — must not itself need a checkout or a built fixture root. The
-    # speed workflow pipes it straight into the comparator's required-test
-    # list, and a harness list that can itself fail would drag the gate down
-    # with it. It is therefore not an ordinary flag: it is the one question
-    # about this module that needs no fixtures to answer.
+    # Answered before the parser exists: every other flag is required, and the
+    # speed workflow pipes this list into the comparator's required tests, so
+    # it must not need a checkout or fixture root.
     if "--list-workloads" in argv:
         for workload in WORKLOADS:
             print(workload_node_id(workload[0]))
         return 0
 
     parser = argparse.ArgumentParser(description=__doc__)
-    # Declared here too, purely so --help lists it; the branch above has
-    # already answered it by the time this parser ever sees an argument.
+    # Only so --help lists it; handled above.
     parser.add_argument("--list-workloads", action="store_true",
                         help="print one JUnit node id per workload and exit; "
                              "requires nothing else")
@@ -464,16 +419,12 @@ def main(argv=None):
         results.append(result)
         status = "skipped" if result["skipped"] else (
             "failed" if result["failure"] else "passed")
-        # The counter, labelled with the instrument it is. It carries no `s`
-        # suffix because the number is not seconds; a suffix would print a
-        # counter as though it were a duration.
+        # No `s` suffix: the number is a counter, not seconds.
         print(f"{result['name']} ({args.side} round {args.round}): "
               f"{result['time']:.3f} {result['metric'] or 'unmeasured'} "
               f"{status}")
-        # The status line above is the shape the suite asserts, and it says
-        # only that something failed. The reason goes to stderr, because a red
-        # step whose only detail lives in an uploaded JUnit artifact is a step
-        # nobody can act on without going and downloading the artifact first.
+        # The status line is the shape the suite asserts; the reason goes to
+        # stderr so a red step is actionable without downloading the artifact.
         if result["failure"]:
             print(f"{result['name']}: {result['failure']}", file=sys.stderr)
 

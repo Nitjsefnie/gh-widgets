@@ -1,7 +1,4 @@
-"""A repository GitHub no longer resolves, or that is private now, leaves the public cards.
-
-Stdlib only; the GraphQL client runs for real against a stub transport.
-"""
+"""A repository GitHub no longer resolves, or that is private now, leaves the public cards."""
 import contextlib
 import io
 import json
@@ -26,8 +23,6 @@ def reply(body):
 
 
 class GqlMissingAliases(unittest.TestCase):
-    """Only a NOT_FOUND naming one whole null alias is tolerated, and only on request."""
-
     def run_gql(self, body, **kwargs):
         with mock.patch("urllib.request.urlopen", return_value=reply(body)), \
                 contextlib.redirect_stdout(io.StringIO()):
@@ -97,8 +92,6 @@ class UnresolvedLoc(unittest.TestCase):
 
 
 class VanishedRepo(CountingAPI):
-    """Answers the totals batch NOT_FOUND for gone/repo."""
-
     def __call__(self, request, **kwargs):
         query = json.loads(request.data)["query"]
         if "a0: repository" not in query:
@@ -110,8 +103,6 @@ class VanishedRepo(CountingAPI):
 
 
 class UnresolvedRepoRun(unittest.TestCase):
-    """main(): the vanished repo is in no section, named once, and out of the written cache."""
-
     def test_the_card_renders_fresh_without_the_unresolved_repo(self):
         for resync in (False, True):
             with self.subTest(resync=resync):
@@ -157,8 +148,6 @@ class UnresolvedRepoRun(unittest.TestCase):
 
 
 class PrivateNowRepo(CountingAPI):
-    """Answers the totals batch with now/repo private and every other repo public."""
-
     def __call__(self, request, **kwargs):
         query = json.loads(request.data)["query"]
         if "a0: repository" not in query:
@@ -171,8 +160,6 @@ class PrivateNowRepo(CountingAPI):
 
 
 class CachedRepoMadePrivateRun(unittest.TestCase):
-    """main(): a PR cached while its repo was public no longer puts that repo on the card."""
-
     def test_the_card_and_the_written_cache_drop_the_now_private_repo(self):
         for fresh in (False, True):
             with self.subTest(fresh_private_node=fresh):
@@ -219,8 +206,6 @@ class CachedRepoMadePrivateRun(unittest.TestCase):
 
 
 class CachedRepoMadePrivateResponsiveness(unittest.TestCase):
-    """The responsiveness card drops a repo made private after its PR was cached."""
-
     def run_card(self, **cache):
         api = PrivateNowRepo()
         api.nodes = [item("Plive", "live")]

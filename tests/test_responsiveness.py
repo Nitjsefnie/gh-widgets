@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for render-responsiveness.py. Stdlib only, like the thing it tests.
-
-    python3 -m unittest discover -v
-
-No network at all: the renderer fetches its own PRs, so every end-to-end
-case drives a fake `gql` (see fake_gql) and, where the cache matters, a
-hand-built cache payload.
-"""
+"""Tests for render-responsiveness.py."""
 import contextlib
 import datetime
 import importlib.util
@@ -59,8 +52,7 @@ def pr(repo, hours, merged=True, private=False, created="2026-01-01T00:00:00Z",
 
 
 def prs(repo, hours_list, **kw):
-    """N cached PR nodes for one repo, each with a distinct createdAt so the
-    ids stay unique."""
+    """One repo's cached PR nodes; createdAt differs per node so ids stay unique."""
     return [pr(repo, h, created=f"2026-01-{i + 1:02d}T00:00:00Z", **kw)
             for i, h in enumerate(hours_list)]
 
@@ -107,7 +99,6 @@ class Population(unittest.TestCase):
         self.assertEqual(skipped, 0)
 
     def test_an_open_pr_ages_between_renders(self):
-        """The same PR must score worse tomorrow than it does today."""
         node = pr("a/x", None, merged=False, state="OPEN",
                   created="2026-01-01T00:00:00Z")
         day = datetime.datetime(2026, 1, 2, tzinfo=datetime.timezone.utc)
@@ -200,7 +191,6 @@ class TrimmedMean(unittest.TestCase):
         # Hand-derived on [1..9, 100, 200], n=11:
         # p10 index = 1.0 -> exactly 2; p90 index = 9.0 -> exactly 100.
         # included = [2..9, 100]; sum = 144, mean = 16.0.
-        # (median would be 6.0; the 200 outlier is excluded.)
         fixture = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 100.0, 200.0]
         rows = resp.responsiveness_rows({"a/x": fixture},
                                         resp.metric_knobs())[0]
@@ -305,12 +295,7 @@ def cache_payload(nodes, **over):
 
 
 def fake_gql(nodes=(), orgs=("myorg",), error=None):
-    """Stand in for common.gql: answers the identity query from `orgs` and
-    serves `nodes` as one page of pull requests.
-
-    `error` makes every call raise it, which is how a fetch failure — the
-    whole reason the degraded path exists — is simulated.
-    """
+    """Fake common.gql serving `nodes` as one page; `error` makes every call raise it."""
     def _gql(token, query, variables=None, **kw):
         if error is not None:
             raise error
@@ -345,8 +330,7 @@ class RenderCard(unittest.TestCase):
                          ['avg wait', '<1 min'])
 
     def render(self, nodes):
-        """One end-to-end run against a cold cache: the fetch supplies every
-        PR, so the card is drawn from what this script itself just fetched."""
+        """End-to-end run against a cold cache, so the fetch supplies every PR."""
         with _ghw_temp.tempdir() as td:
             out = Path(td) / "out"
             run_main(Path(td) / "impact-cache.json", out, nodes=nodes)
@@ -356,18 +340,14 @@ class RenderCard(unittest.TestCase):
         svg = self.render(prs("a/x", [0.5, 1.0, 1.5]) + prs("b/y", [48.0] * 4))
         self.assertIn("external responsiveness", svg)
         self.assertIn("a/x", svg)
-        self.assertIn(">3</text>", svg)        # n
+        self.assertIn(">3</text>", svg)
         self.assertIn("1.0 h", svg)            # mean of a/x (n=3 fallback)
-        self.assertIn("10.00", svg)            # leader, rescaled
-        self.assertIn("2.0 d", svg)            # mean of b/y
+        self.assertIn("10.00", svg)
+        self.assertIn("2.0 d", svg)
 
     def test_the_card_carries_no_bookkeeping_footer(self):
-        """The card is a leaderboard, not a report.
-
-        The floor, the top-N cut and the skipped-PR count are real and are
-        printed by main(); they are deliberately absent from the graphic. If
-        a future change starts writing them onto the card again, this fails.
-        """
+        """The card is a leaderboard, not a report: the floor, the top-N cut and the
+        skipped-PR count are printed by main(), never drawn on the card."""
         svg = self.render(prs("a/x", [1.0] * 3) + prs("b/y", [1.0] * 2)
                           + prs("c/z", [1.0]) + prs("a/x", [None]))
         for leaked in ("floor", "below n", "excluded", "showing",
@@ -394,8 +374,6 @@ class RenderCard(unittest.TestCase):
 
 class CacheContract(unittest.TestCase):
     def test_a_missing_cache_is_not_an_error_when_the_fetch_works(self):
-        # This script does not depend on someone else having written a cache:
-        # a cold start fetches everything and creates one.
         with _ghw_temp.tempdir() as td:
             cache_file = Path(td) / "nope.json"
             out = Path(td) / "out"
@@ -404,8 +382,7 @@ class CacheContract(unittest.TestCase):
             self.assertEqual(len(json.loads(cache_file.read_text())["prs"]), 3)
 
     def test_a_cache_without_insiders_is_usable(self):
-        # Identity comes from the token, so the cached set is never consulted on
-        # the fetch path; it is not needed to know who is an insider.
+        # Identity comes from the token, so the cached set is never consulted on the fetch path.
         with _ghw_temp.tempdir() as td:
             cache_file = Path(td) / "impact-cache.json"
             payload = cache_payload(prs("a/x", [1.0] * 3))
@@ -417,9 +394,8 @@ class CacheContract(unittest.TestCase):
                           (out / "responsiveness.svg").read_text())
 
     def test_insiders_come_from_the_token_not_from_the_cache(self):
-        # The insider set decides what counts as external. A cache naming a
-        # different account must not be able to promote our own org's repos
-        # into the board.
+        # The insider set decides what counts as external; a cache naming another
+        # account must not promote our own org's repos into the board.
         with _ghw_temp.tempdir() as td:
             cache_file = Path(td) / "impact-cache.json"
             cache_file.write_text(json.dumps(
@@ -450,19 +426,13 @@ TOTALS = {"someone/theirs": {"issues": 12, "merged_prs": 34,
 
 
 def full_cache(nodes):
-    """A cache with every section render-impact.py writes, so a test can tell
-    whether this script preserved the ones it does not own."""
+    """A cache with every section render-impact.py writes, to check this script keeps the ones it does not own."""
     return cache_payload(nodes, ourloc=dict(OURLOC), issues=list(ISSUES),
                          totals=dict(TOTALS))
 
 
 class CacheMerge(unittest.TestCase):
-    """The write is a MERGE into a cache render-impact.py also owns.
-
-    Overwriting it instead would destroy `ourloc` — the git-blame result
-    render-impact.py produces — and silently render impact.svg wrong until the
-    next weekly resync. That is the primary hazard of this script writing at all.
-    """
+    """The write merges into a cache render-impact.py also owns; overwriting would lose `ourloc`."""
 
     def run_and_read(self, cached_nodes, fetched_nodes):
         with _ghw_temp.tempdir() as td:
@@ -511,7 +481,6 @@ class CacheMerge(unittest.TestCase):
 
 
 class AtomicWrite(unittest.TestCase):
-    """A cache write that fails midway must leave nothing observable."""
 
     def test_a_failed_write_leaves_the_cache_intact_and_no_temp_file(self):
         real_fdopen = os.fdopen
@@ -534,8 +503,6 @@ class AtomicWrite(unittest.TestCase):
                 raise OSError("no space left on device")
 
         def half_written(fd, mode, **kwargs):
-            # Simulate the disk filling up mid-write: the temp file exists and
-            # holds partial JSON, then the write raises.
             return PartialWriter(fd, mode, **kwargs)
 
         def fail_cache_write(path, payload):
@@ -556,11 +523,9 @@ class AtomicWrite(unittest.TestCase):
             self.assertGreaterEqual(
                 len(write_attempts), 1,
                 "partial-write injector did not attempt a write")
-            # The cache is exactly what it was: no half-written state is ever
-            # visible at the real path, because os.replace never ran.
+            # os.replace never ran, so no half-written state is visible at the real path.
             self.assertEqual(cache_file.read_text(), before)
-            # And no litter: the partial temp file is cleaned up, not left to
-            # be mistaken for a cache or to collide with the next write.
+            # The partial temp file is cleaned up, not left to collide with the next write.
             self.assertEqual(
                 [f for f in os.listdir(td) if f.endswith(".tmp")], [])
 
@@ -580,8 +545,7 @@ class AtomicWrite(unittest.TestCase):
 
 
 class EnvDefaults(unittest.TestCase):
-    """The argparse defaults read the env through common.env: the prefixed
-    name wins, and the bare unprefixed spelling still feeds the default."""
+    """The prefixed env name wins; the bare unprefixed spelling still feeds the default."""
 
     CASES = (
         ("user", "GH_USER", "bare", "prefixed", ("--token", "t")),
@@ -690,16 +654,16 @@ class DegradedPath(unittest.TestCase):
             self.assertNotIn("me/mine", svg)
 
     def fallback_line(self, text):
-        """The run's one fallback line, out of everything the run printed."""
         matched = [line for line in text.splitlines()
                    if line.startswith("fetch failed")]
         self.assertEqual(len(matched), 1)
         return matched[0]
 
     def degraded_run(self, *patchers, error=None, cache=True):
-        """A complete cache, then main() with `patchers` (and an optional
-        error for the whole fetch) in place. `cache` False means no cache file
-        at all, which is the path that propagates. Returns all of stdout."""
+        """Run main() under `patchers` and return all of stdout.
+
+        `cache=False` leaves no cache file, which is the path that propagates.
+        """
         with _ghw_temp.tempdir() as td:
             cache_file = Path(td) / "impact-cache.json"
             if cache:
@@ -720,9 +684,8 @@ class DegradedPath(unittest.TestCase):
             return buf.getvalue()
 
     def test_the_fallback_line_names_the_acquisition_and_the_error(self):
-        # The line is the operator's only account of what broke, so it has to
-        # say which call failed and why. A transport failure lands inside
-        # whichever acquisition was running — here the first one.
+        # A transport failure lands inside whichever acquisition was running,
+        # here the first one.
         line = self.fallback_line(self.degraded_run(error=self.BOOM))
         self.assertIn("fetch_identity", line)
         self.assertIn("SERVICE_UNAVAILABLE", line)
@@ -736,11 +699,9 @@ class DegradedPath(unittest.TestCase):
         self.assertIn("SERVICE_UNAVAILABLE", line)
 
     def test_a_leftover_label_does_not_name_the_next_run(self):
-        # Two runs in one process, which no single-run control can see. Run 1
-        # fails inside an acquisition with no cache, so it propagates and
-        # nothing consumes the label. Run 2's failure is outside both
-        # acquisitions entirely — the honest name is the entry point, and a
-        # leftover from run 1 would suppress exactly that.
+        # Two runs in one process, which no single-run control can see. Run 1 fails
+        # inside an acquisition with no cache, so nothing consumes the label; a
+        # leftover would suppress run 2's honest name, the entry point.
         with self.assertRaises(RuntimeError):
             self.degraded_run(mock.patch.object(
                 resp.common, "fetch_identity", side_effect=self.BOOM),
@@ -756,8 +717,6 @@ class DegradedPath(unittest.TestCase):
         lines = set()
         for phase in ("fetch_identity", "fetch_pull_requests"):
             with self.subTest(phase=phase):
-                # fetch_identity is reached through `common`; the other is
-                # this module's own global.
                 target = resp.common if phase == "fetch_identity" else resp
                 text = self.degraded_run(mock.patch.object(
                     target, phase, side_effect=self.BOOM))
@@ -767,9 +726,8 @@ class DegradedPath(unittest.TestCase):
         self.assertEqual(len(lines), 2)
 
     def test_a_multiline_error_keeps_the_line_to_one_line(self):
-        # Asserted over the WHOLE output: an uncollapsed message would spill
-        # "one" and "two" onto lines of their own, which a per-line assertion
-        # on the matched line cannot see.
+        # Asserted over the whole output: an uncollapsed message would spill "one"
+        # and "two" onto lines of their own, which the matched line cannot show.
         text = self.degraded_run(
             error=RuntimeError("GraphQL errors:\n  one\n  two"))
         line = self.fallback_line(text)
@@ -803,12 +761,10 @@ class CacheStaleness(unittest.TestCase):
         self.assertTrue(resp.cache_is_stale(self.FRESH, now=self.at(-3 * 24)))
 
     def test_a_stamp_one_microsecond_future_is_stale(self):
-        """Even one microsecond ahead of now earns the badge."""
         now = resp.parse_ts(self.FRESH) - datetime.timedelta(microseconds=1)
         self.assertTrue(resp.cache_is_stale(self.FRESH, now=now))
 
     def test_a_stamp_exactly_now_is_not_stale(self):
-        """Equality is not stale, matching the 24-hour boundary convention."""
         self.assertFalse(resp.cache_is_stale(self.FRESH, now=self.at(0)))
 
     def test_a_missing_stamp_is_not_stale(self):

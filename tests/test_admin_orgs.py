@@ -17,8 +17,8 @@ WORKFLOW_TOKEN = "github-actions[bot]"
 
 
 def as_requested(answer, viewer):
-    """GitHub as `viewer`'s token sees it: only requested fields come back, and
-    viewerCanAdminister asked of another account's orgs fails the whole query."""
+    """GitHub as `viewer`'s token sees it: unrequested fields are absent, and asking
+    viewerCanAdminister of another account's orgs fails the whole query."""
     def gql(token, query, variables=None, **kwargs):
         data = answer(token, query, variables, **kwargs)
         if "viewer { login }" in query:

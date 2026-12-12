@@ -1,10 +1,4 @@
-"""Cache validation, locking, atomic writes, and the REST conditional-GET
-store shared by the renderers.
-
-``ghwidgets_common`` loads this sibling by path and registers it in
-``sys.modules`` so path-loaded consumers share the same state as normal
-imports. Normal imports work when this directory is on the import path.
-"""
+"""Cache validation, locking, atomic writes and the REST conditional-GET store."""
 import contextlib
 import json
 import os
@@ -15,10 +9,7 @@ import time
 import urllib.error
 from pathlib import Path
 
-# The cache lock uses each platform's own exclusive-lock API: flock(2) on
-# POSIX, msvcrt.locking on Windows. Import conditionally so the module loads
-# on both. Where neither exists, the lock is never acquired and cache writers
-# fail the run rather than bypassing it.
+# Neither module exists everywhere; with neither, the lock is never held and cache writers fail the run.
 try:
     import fcntl
 except ImportError:  # Windows
@@ -29,12 +20,9 @@ try:
 except ImportError:  # POSIX
     msvcrt = None
 
-# --------------------------------------------------------------------- cache
-
 
 def load_cache(path, version):
-    """Read the JSON cache. A missing, unreadable, corrupt, or
-    schema-mismatched cache is not an error: it degrades to a full fetch."""
+    # A bad cache is not an error: it degrades to a full fetch.
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -56,12 +44,7 @@ def _validate_count(name, repo, field, value):
 
 
 def _validate_impact_map(cache, name, required_fields):
-    """Validate fields only for repositories represented in a cache map.
-
-    A missing or empty map is a legitimate no-contribution result. Once the
-    producer has written an entry, however, a missing field is structural
-    drift and must not be converted to a ranking zero.
-    """
+    # A missing or empty map is a legitimate no-contribution result; a missing field in a written entry is drift, never a ranking zero.
     if name not in cache:
         return
     entries = cache[name]
@@ -80,13 +63,7 @@ def _validate_impact_map(cache, name, required_fields):
 
 
 def validate_cache_shape(cache):
-    """Reject structural drift in populated ranking inputs.
-
-    Repositories absent from a map remain valid: an empty map means there is
-    no contribution in that metric. ``ourloc`` entries without ``ours`` are
-    failed-blame records and retain the existing filtering behaviour; entries
-    that do contain ``ours`` must also contain ``total``.
-    """
+    # ``ourloc`` entries without ``ours`` are failed-blame records, filtered later; with ``ours`` they need ``total``.
     _validate_impact_map(cache, "totals", ("merged_prs", "issues"))
     for repo, entry in cache.get("totals", {}).items():
         if "bot_merged_prs" in entry:
@@ -119,9 +96,7 @@ CACHE_LOCK_TIMEOUT = 60.0
 
 
 def _open_lock_file(path):
-    """Open (creating) the lock file beside `path`; None if it cannot be
-    opened. An unwritable cache directory is already reported by the write
-    itself — it must not turn into a second failure mode here."""
+    # None on failure: the write reports an unwritable cache directory itself, so this adds no second failure.
     lock = Path(str(path) + ".lock")
     try:
         lock.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -133,13 +108,7 @@ def _open_lock_file(path):
 
 
 def _lock_once(fd):
-    """One non-blocking attempt at an exclusive lock, via the platform's own
-    API: flock(2) on POSIX, a one-byte msvcrt.locking region on Windows (a
-    byte-range lock needs no existing byte). Returns whether it is held.
-
-    With neither API available the lock is reported as never held, so callers
-    see an unavailable lock and fail rather than bypassing it.
-    """
+    # flock(2) on POSIX; on Windows a one-byte msvcrt.locking region, which needs no existing byte.
     try:
         if fcntl is not None:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -154,11 +123,7 @@ def _lock_once(fd):
 
 
 def _lock_until(fd, timeout):
-    """Take an exclusive lock on `fd`, polling until `timeout` elapses.
-
-    Polled rather than blocking: a blocking lock has no timeout, and a render
-    must never park forever behind another writer. Returns whether it is held.
-    """
+    # Polled because a blocking lock has no timeout, and a render must never park behind another writer.
     deadline = time.monotonic() + timeout
     while True:
         if _lock_once(fd):
@@ -170,17 +135,11 @@ def _lock_until(fd, timeout):
 
 @contextlib.contextmanager
 def cache_lock(path, timeout=CACHE_LOCK_TIMEOUT):
-    """Serialise the writers of one cache file against each other.
+    """Yield whether the lock is held; False (timeout or no lock file) is a failure for every caller.
 
-    Two scripts write the impact cache: render-impact.py replaces it whole
-    twice a day, render-responsiveness.py reads-modifies-writes its PR half
-    every hour. Without a lock spanning that read-modify-write, a whole-file
-    save landing between its read and its write is discarded — including
-    `ourloc`, which is expensive to rebuild.
-
-    Yields True when the lock is held, False when it is not (timeout, or a
-    lock file that could not be created). False is a failure for every caller:
-    the cache writers raise rather than bypassing the lock.
+    render-impact.py replaces the impact cache whole and render-responsiveness.py read-modify-writes
+    its PR half; without one lock spanning that, a whole-file save between its read and write is
+    lost, `ourloc` (expensive to rebuild) included.
     """
     fd = _open_lock_file(path)
     if fd is None:
@@ -193,14 +152,7 @@ def cache_lock(path, timeout=CACHE_LOCK_TIMEOUT):
 
 
 def _write_cache(path, payload):
-    """Atomic write: temp file beside the target, then os.replace onto it.
-
-    os.replace within one filesystem is atomic, so no reader ever observes a
-    half-written cache. The temp file is removed if the write fails, so a
-    failed save leaves neither a partial cache nor litter behind. Callers hold
-    cache_lock to serialize competing cache updates. The unique mkstemp name
-    needs no lock for temp-file safety.
-    """
+    # The temp file sits beside the target so os.replace is atomic and no reader sees a half-written cache. Callers hold cache_lock.
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, tmp_name = tempfile.mkstemp(
@@ -225,12 +177,7 @@ def _write_cache(path, payload):
 
 
 def save_cache(path, payload, timeout=CACHE_LOCK_TIMEOUT):
-    """Replace the whole cache atomically under the writers' lock.
-
-    Raises TimeoutError when the lock is unavailable and propagates write
-    failures, so a cache is never modified without the lock or silently left
-    stale after a failed save.
-    """
+    # Raises TimeoutError without the lock and propagates write failures, so a failed save is never silent.
     with cache_lock(path, timeout) as locked:
         if not locked:
             raise TimeoutError(f"cache lock unavailable for {path}")
@@ -238,16 +185,10 @@ def save_cache(path, payload, timeout=CACHE_LOCK_TIMEOUT):
 
 
 def merge_cache(path, version, updates, timeout=CACHE_LOCK_TIMEOUT):
-    """Replace `updates`' keys in the cache at `path`, preserving every other
-    key, atomically and under the lock. Returns the payload written.
+    """Replace only `updates`' keys and return the payload written; raises TimeoutError without the lock.
 
-    For a writer that owns only PART of a shared cache. The load and the write
-    happen inside one lock hold, so the whole-file writer cannot slip in
-    between and have its expensive sections (`ourloc`) silently reverted to
-    what this writer happened to read.
-
-    Raises TimeoutError when the lock is unavailable and propagates write
-    failures, so a failed update cannot silently leave the cache stale.
+    Load and write share one lock hold, so the whole-file writer cannot slip in between and have
+    its expensive sections (`ourloc`) reverted to what this writer read.
     """
     with cache_lock(path, timeout) as locked:
         if not locked:
@@ -258,22 +199,13 @@ def merge_cache(path, version, updates, timeout=CACHE_LOCK_TIMEOUT):
         return payload
 
 
-# ------------------------------------------------------------ conditional GET
-
 REST_CACHE_VERSION = 1
 
 
 class RestCache:
-    """Per-URL conditional-GET store for the renderers' REST reads.
+    """Per-URL conditional-GET store; GitHub charges no primary rate limit for a 304.
 
-    A stored URL's next request sends its ETag as If-None-Match, and a 304
-    Not Modified is answered from the store instead of the wire — GitHub
-    charges no primary rate limit for a 304. Entries sit at the document's
-    top level, keyed by URL; each save replaces the file with the URLs
-    that run used, so a URL that stops being visited drops out.
-
-    `path` None is an inert store: no persistence, no If-None-Match, and the
-    run's counts go nowhere.
+    Each save keeps only the URLs that run used. `path` None is an inert store.
     """
 
     def __init__(self, path):
@@ -286,9 +218,7 @@ class RestCache:
         self.entries = load_cache(path, REST_CACHE_VERSION) if path else {}
 
     def entry(self, url):
-        """The stored entry for `url`, or None. A missing, malformed, or
-        unparseable entry degrades to a full fetch; a served entry counts
-        as used, so the run's save keeps it."""
+        # A bad entry degrades to a full fetch; a served entry counts as used, so the run's save keeps it.
         with self.lock:
             entry = self.updates.get(url) or self.entries.get(url)
             if not (isinstance(entry, dict)
@@ -305,7 +235,6 @@ class RestCache:
             return entry
 
     def remember(self, url, etag, body, link):
-        """Store a complete response body under its ETag for the next run."""
         try:
             text = body.decode("utf-8")
         except (AttributeError, UnicodeDecodeError):
@@ -314,9 +243,7 @@ class RestCache:
             self.updates[url] = {"etag": etag, "body": text, "link": link}
 
     def save(self):
-        """The run's one save, under the writers' lock: the file is replaced
-        with the URLs this run used. A failed save warns, never failing the
-        render."""
+        # A failed save warns and never fails the render.
         if not self.path:
             return
         with self.lock:
@@ -331,17 +258,10 @@ class RestCache:
 
 
 def conditional_get(url, request, send, store):
-    """One conditional GET of `url` through `send(request)`.
+    """Return (body, link); a 304 is the success path, answered from the stored entry and never retried.
 
-    With a stored ETag the request carries If-None-Match, and a 304 is the
-    success path: the stored body and Link header are returned exactly as a
-    200's would be, and never retried. Only a complete 200 body carrying an
-    ETag is stored, so a response without one never goes conditional. A
-    reported non-200 status raises before anything is read or stored.
-    `store` None is a pass-through: no header, no counts, no 304 handling.
-
-    The caller owns retries, the timing track, and body parsing; every wire
-    request and every 304 is counted in `store` for the run's counts line.
+    Only a 200 body with an ETag is stored. A non-200 status raises before anything is read or
+    stored. `store` None is a pass-through. The caller owns retries, timing and parsing.
     """
     entry = store.entry(url) if store is not None else None
     if entry:

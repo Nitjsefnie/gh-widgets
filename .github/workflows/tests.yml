@@ -1,27 +1,14 @@
 name: tests
 
-# CI from scratch (issue #4), modelled on claudit's tests.yml, adapted:
-# - push, plus a read-only pull_request gate (issue #8) so a contributor
-#   head — a fork's included — is tested before merge. No
-#   pull_request_review gate; overkill for a single-author repo.
-# - the suite runs across the OS × Python matrix below, not just one
-#   environment (issue #6).
-# - no services and no network (gql_fn is injected): the suite is stdlib
-#   unittest, run by Nitjsefnie-Actions/test-ratchet's pytest runner in the
-#   plan, test and report jobs.
-#
-# The changes job owns path applicability, so workflow triggers stay
-# unfiltered by paths. Push runs only on main; working branches receive CI
-# by opening a pull request, including a draft pull request.
+# The changes job owns path applicability, so triggers stay unfiltered by paths.
+# Push runs only on main; working branches get CI through a pull request, a draft included.
+# No services or network (gql_fn is injected); the suite is stdlib unittest run by test-ratchet's pytest runner.
 
 on:
   push:
-    # Main pushes run CI; open a (draft) pull request for working branches.
-    # Paths stay unfiltered here: changes owns path applicability.
     branches: [main]
   pull_request:
-    # Read-only by construction: pull_request tokens are read-only on a
-    # fork, and every checkout below disables persisted credentials.
+    # Read-only: pull_request tokens are read-only on a fork, and every checkout disables persisted credentials.
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -29,12 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Two refs can point at one SHA (for example a branch and a tag), so a
-  # per-SHA group can evict the other ref's pending run.
-  # A pull_request run supersedes its own PR's predecessor (the superseded
-  # head SHA is dead history). Every other run is keyed by its own run id:
-  # a group nothing else can ever hold, so a run can neither queue behind,
-  # be evicted by, nor cancel another run — whatever refs point at its SHA.
+  # Two refs can point at one SHA, so a per-SHA group can evict the other ref's pending run.
+  # A pull_request run supersedes its PR's predecessor; every other run gets its own run-id group, so it never queues behind, evicts or cancels another.
   group: ${{ github.event_name == 'pull_request'
       && format('tests-pr-{0}', github.event.pull_request.number)
       || github.run_id }}
@@ -75,9 +58,7 @@ jobs:
         run: python3 scripts/ci/changes_detect.py
 
   plan:
-    # test-ratchet's plan: one shard per cell, because a cell runs the whole
-    # suite in about two minutes. The `tests` gate skips this job, and so
-    # `test` and `report` with it.
+    # One shard per cell: a cell runs the whole suite in about two minutes.
     needs: changes
     if: needs.changes.outputs.tests == 'run'
     runs-on: ubuntu-latest
@@ -103,25 +84,19 @@ jobs:
 
     defaults:
       run:
-        # Pin bash on every OS. Windows would otherwise run these blocks
-        # under pwsh. Git-bash ships with the hosted Windows runner.
+        # Windows would otherwise run these blocks under pwsh.
         shell: bash
 
     strategy:
-      # One red cell must not hide another — each OS × Python pair is its
-      # own diagnosis.
+      # One red cell must not hide another.
       fail-fast: false
       matrix:
-        # The span CI vouches for, and README states exactly: 3.14 and 3.15
-        # on every OS. 3.15 is the version the other gates run and the
-        # units/*.service select; nothing here proves an untested release,
-        # older or newer.
+        # The span README states: 3.14 and 3.15 on every OS. 3.15 is what the other gates run and units/*.service select.
         os: [ubuntu-latest, macos-latest, windows-latest]
         python-version: ["3.14", "3.15"]
         shard: ${{ fromJSON(needs.plan.outputs.matrix).shard }}
         include:
-          # The cell `report` gates: coverage is comparable only within a
-          # single Python build. It also requires git-fame.
+          # The cell `report` gates: coverage is comparable only within one Python build. It also requires git-fame.
           - os: ubuntu-latest
             python-version: "3.15"
             measured: true
@@ -136,10 +111,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install the test toolchain
-        # Every cell installs requirements/test.txt, so every cell runs the
-        # whole suite with the same toolchain. Every run block uses `python`,
-        # not `python3`: hosted Windows runners have no python3 on PATH, and
-        # setup-python puts python on PATH on all three OSes.
+        # `python`, not `python3`, in every run block: hosted Windows runners have no python3 on PATH.
         run: |
           python -m pip install --require-hashes --only-binary=:all: --retries 8 --timeout 60 -r requirements/test.txt
 
@@ -167,10 +139,7 @@ jobs:
           source: .
 
   report:
-    # Gates the measured cell's coverage against .github/ci-thresholds.json
-    # and, on a push to main, commits the raised records with the main-push
-    # deploy key. A fork's pull request gets its comment from
-    # test-ratchet-comment.yml.
+    # A fork's pull request gets its comment from test-ratchet-comment.yml.
     needs: [changes, test]
     if: ${{ !cancelled() && needs.changes.outputs.tests == 'run' }}
     runs-on: ubuntu-latest
@@ -193,13 +162,8 @@ jobs:
           push-key: ${{ secrets.MASTER_PUSH_DEPLOY_KEY }}
 
   lint:
-    # Lint gate (issue #5): pylint + pycodestyle. Style is deliberately NOT
-    # enforced (line-too-long off, max-line-length 10000) — this gate exists
-    # for real defects, not formatting opinions. import-error and
-    # no-name-in-module stay disabled in pylint on purpose: pyright (the
-    # `types` workflow) is the one tool that owns unresolved-import reporting.
-    # Separate job from tests so a lint failure is distinguishable from a
-    # test failure at a glance.
+    # Style is deliberately not enforced (line-too-long off); this gate is for real defects.
+    # import-error and no-name-in-module stay disabled in pylint: pyright owns unresolved-import reporting.
 
     needs: changes
     if: needs.changes.outputs.lint == 'run'
@@ -210,18 +174,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Nothing in this workflow pushes. Leaving the job token in
-          # .git/config lets any later step — or anything a dependency
-          # pulls in — reuse it.
+          # Nothing here pushes; a persisted token in .git/config would be reusable by any later step or dependency.
           persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
           cache: pip
-          # The runtime is pure stdlib, but the toolchain manifests
-          # (requirements/*.txt) are what this pip cache keys on. The glob
-          # covers every manifest, including the new ones.
+          # The runtime is pure stdlib; the toolchain manifests are what this pip cache keys on.
           cache-dependency-path: requirements/*.txt
 
       - name: Install linters
@@ -233,17 +193,12 @@ jobs:
         run: git ls-files '*.py' | xargs pylint
 
       - name: pycodestyle
-        # Runs even when pylint is red, so one push reports both gates —
-        # but not when the install itself failed.
+        # Runs even when pylint is red, so one push reports both gates, but not when the install failed.
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: git ls-files '*.py' | xargs pycodestyle
 
   pyright:
-    # Type gate (issue #5): pyright at `basic` — strict on an existing
-    # codebase produces noise that gets ignored, which is worse than no
-    # check. Config is checked in (pyrightconfig.json) so CI and every editor
-    # use the same settings. The code is pure stdlib, so no runtime
-    # dependencies need installing for imports to resolve.
+    # `basic`, not strict: strict on an existing codebase produces noise that gets ignored.
 
     needs: changes
     if: needs.changes.outputs.types == 'run'
@@ -254,18 +209,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Nothing in this workflow pushes. Leaving the job token in
-          # .git/config lets any later step — or anything a dependency
-          # pulls in — reuse it.
+          # Nothing here pushes; a persisted token in .git/config would be reusable by any later step or dependency.
           persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
           cache: pip
-          # The runtime is pure stdlib, but the toolchain manifests
-          # (requirements/*.txt) are what this pip cache keys on. The glob
-          # covers every manifest, including the new ones.
+          # The runtime is pure stdlib; the toolchain manifests are what this pip cache keys on.
           cache-dependency-path: requirements/*.txt
 
       - name: Install pyright
@@ -286,147 +237,61 @@ jobs:
     uses: $/.github/workflows/audit.yml
 
   speed:
-    # Did this commit get more expensive than the committed baseline says?
+    # Judges a load-invariant COUNTER, not elapsed time: scripts/ci/counter.py counts the measured
+    # child's own `sys.monitoring` LINE events (Python 3.12+; this job pins 3.15) for the unit suite and
+    # each renderer workload, and the job compares them against gate/speed-baseline.json. The same code
+    # and population execute the same lines on any runner under any load; earlier instruments redded main
+    # on unchanged code (#190, #216, #221, #240, #269). Three full-suite runs read 99,222,446 / 99,222,443 /
+    # 99,220,993 events (spread 0.0015%, `missed: 0`, exit 0), measured 2026-10-26 at 5c3b9d6.
+    # Blind spots: nested Python children and non-Python subprocesses (the renderers' git calls) are not
+    # counted, so a commit moving a renderer's work into git shows that entry flat; the gross wall smoke
+    # bound is the net. The gate detects a gross step change, not a 20% regression.
     #
-    # WHAT IS JUDGED. Not elapsed time. `scripts/ci/counter.py` measures a
-    # load-invariant COUNTER for the unit suite and for each renderer workload,
-    # and this job compares them against gate/speed-baseline.json.
+    # The CPU-side alternatives were measured on ubuntu24 image 20260927.320.1, kernel 6.17.0-1022-azure:
+    #   36811152307  Instruction counts: perf_event_paranoid is 4 and `perf stat -e instructions` exits 255.
+    #   36812466498  Syscall counts: `strace -f -c` is deterministic (870 calls, 89 errors) but costs 12.8x
+    #                the work it measures (64830-75870 ms per bench round against 5053-6215 ms untraced).
+    # An instrument the cell cannot use, or one that costs more than what it measures, does not belong in the gate.
     #
-    # THE INSTRUMENT IS A DETERMINISTIC STATEMENT COUNT (issue #269). The
-    # measured child counts its own `sys.monitoring` LINE events (Python 3.12+;
-    # this job pins 3.15): the same code with the same collected population
-    # executes the same lines and returns the same count, on any runner, under
-    # any load — which is exactly the property five earlier instruments lost to
-    # (#190, #216, #221, #240 and #269 each red main on unchanged code, the
-    # last at +43.4% over budget). Measured on the box that shipped the change
-    # (2026-10-26, at 5c3b9d6, env pinned per counter.child_environment), three
-    # runs of the full unit suite read 99,222,446 / 99,222,443 / 99,220,993
-    # events — spread 0.0015% — with `missed: 0` every run and the suite
-    # exiting 0 every run. The overhead costs CI minutes, not correctness.
-    # Not a wall or CPU quantity, so neither load nor the machine factor
-    # reaches it. BLIND SPOTS, stated rather than hidden: the count covers
-    # the direct child's own executed lines, so nested Python children and
-    # non-Python subprocesses — the renderers' git calls — are not counted.
-    # A commit that moved all of a renderer's work into git would show that
-    # entry flat; the gross wall smoke bound is the net for that. The gate
-    # remains a STEP-CHANGE DETECTOR: it catches a gross step change and the
-    # smoke bound, not a 20% regression.
+    # Wall time is not a magnitude: a multi-tenant runner's steal time, neighbours, core and CPU model all
+    # move it. Paired wall-clock A/B is not valid anywhere (#81), so this job does not check out the last release.
+    # The probe step prints perf_event_paranoid and yama ptrace_scope beside the instrument in use.
     #
-    # LEGACY INSTRUMENTS. Before #269 the gate judged CPU seconds
-    # (`resource.getrusage(RUSAGE_CHILDREN)`, steal excluded) and then a
-    # calibrated ratio; both followed the runner pool's machine variety, which
-    # is why the statement count replaced them. The CPU-side alternatives were
-    # measured on this cell — ubuntu24 image 20260927.320.1, kernel
-    # 6.17.0-1022-azure — not assumed, and the record stays true:
+    # The baseline is an observed envelope: each entry in gate/speed-baseline.json records min, max and
+    # observation count, and the gate fails only when a head value exceeds `observed maximum x (1 + tolerance)`.
+    # The ratchet acts on that maximum, so an improvement lowers the ceiling. Until main's ratchet seeds
+    # the first statement counts, `entries` is empty, only the wall smoke bound is armed, and the compare
+    # steps pass with the seed note.
     #
-    #   36811152307  Instruction counts: perf_event_paranoid is 4, `perf` IS
-    #                installed, and `perf stat -e instructions` still exits 255
-    #                with "Access to performance monitoring and observability
-    #                operations is limited." Unavailable.
-    #   36812466498  Syscall counts: `strace -f -c` works here and is exactly
-    #                deterministic (870 calls, 89 errors on three runs of one
-    #                workload), but it costs 12.8x the work it measures over
-    #                the renderer workloads (64830-75870 ms per bench round
-    #                against 5053-6215 ms untraced), landing almost entirely
-    #                on render-impact.py, which shells out to git.
+    # Tolerance is 0.05: the observed spread is ~0.002%, so an ordinary run passes by orders of magnitude
+    # and a doubled program cannot. test_baseline.py recomputes every ceiling from the document.
+    # The gate compares a per-run MINIMUM against a recorded MAXIMUM.
     #
-    # The standing rule that leaves: an instrument the cell cannot use does not
-    # belong in the gate, and neither does one that costs more than the thing it
-    # measures. The statement count needs neither kernel facility — the
-    # callback runs inside the child it counts.
+    # GH_WIDGETS_ROUNDS stays 2 for two separate reasons: --selfcheck compares SVG bytes across head rounds
+    # and needs at least two, and the minimum across rounds is the least-noisy observation.
     #
-    # WHY WALL TIME IS NOT A MAGNITUDE. A GitHub-hosted runner is a multi-tenant
-    # VM. Steal time, a neighbouring container, a different core and a different
-    # CPU model all move an elapsed duration, and none of that is the code being
-    # measured. The maintainer ruling behind issue #81 is stronger than that:
-    # paired wall-clock A/B is not a valid magnitude ANYWHERE — not on a shared
-    # box, and not in one job on a CI runner — so this job no longer checks out
-    # the last release to get "the same runner", because the same runner was
-    # never the thing that made the number mean anything.
+    # gate/speed-baseline.json carries measured_commit / measured_at, the population digests and the wall
+    # envelopes' cell. measured_commit is the remote head the dispatches resolved `--ref issue-81-82` against,
+    # not this branch's head; that is not staleness.
     #
-    # The probe step below still runs, and still prints the two kernel settings
-    # that decided whether the CPU-side deterministic counters were possible —
-    # perf_event_paranoid and yama ptrace_scope — beside the instrument in
-    # use, so the record of why stays on the runner where it was taken.
+    # The baseline only ratchets down: the last step diffs it against the MERGE BASE's copy and fails if
+    # any entry went up, otherwise a commit could raise the ceiling it is measured against.
     #
-    # THE BASELINE IS AN OBSERVED ENVELOPE, NOT A NUMBER. Each entry in
-    # gate/speed-baseline.json records the RANGE it was actually seen over — a
-    # min, a max, and how many observations — and the gate fails only when a
-    # head value exceeds `observed maximum x (1 + tolerance)`. The ratchet acts
-    # on that recorded maximum, so an improvement lowers the ceiling. Until
-    # main's ratchet seeds the first statement counts, both populations sit in
-    # a DECLARED BLIND WINDOW: `entries` is empty, only the wall smoke bound is
-    # armed, and the compare steps pass with the seed note.
+    # The population digests describe this tree and are checked (`--population-file`): a commit that adds
+    # or removes a test re-derives the unit-suite digest in the same change (`population_digest.py`).
     #
-    # WHY THE TOLERANCE IS 0.05. The statement count's observed three-run
-    # spread is ~0.002% (see the instrument paragraph above), so 0.05 is
-    # thousands-fold headroom — an ordinary run passes by orders of magnitude,
-    # and a doubled program cannot. Doubling detection re-derives from the
-    # record once entries are seeded (test_baseline.py computes it). The CPU
-    # era's wide tolerances (0.45 suite / 0.6 renderer, fitted to the pool's
-    # four-window spreads of 2026-10-01..04 — full tables in git history) died
-    # with the instrument that needed them: a quantity the pool cannot move
-    # needs no wide allowance, and slack here would only hide real steps.
+    # Controls kept:
+    #   * Offline fixtures and pinned inputs: a live API is not reproducible.
+    #   * The closed-set check (--require-test / --allow-removal): a gate measuring fewer renderers than it
+    #     advertises is decorative.
+    #   * --selfcheck on the last head round compares SVG bytes across head rounds.
+    #   * A failing suite is not a speed verdict (tests.yml owns that), but a counter over a failed suite is
+    #     not comparable, so the run's exit code is ignored and the comparator's refusal (exit 2, turned into
+    #     a red) reports it. The step summary says why nothing was compared.
     #
-    # The structural rule survives unchanged: this gate compares a per-run
-    # MINIMUM against a recorded MAXIMUM, so it measures in one direction and
-    # protects in the other. No ceiling is written here: test_baseline.py
-    # recomputes every one, counter and wall, from the document.
-    #
-    # GH_WIDGETS_ROUNDS stays 2, and for two reasons that are not the same
-    # reason.
-    # --selfcheck compares SVG bytes across head rounds and needs at least two,
-    # and that control is byte-identity, not timing, so nothing about the
-    # instrument could have weakened it. Separately, the minimum across rounds is
-    # the least-noisy observation of the same work.
-    #
-    # PROVENANCE LIVES IN THE DOCUMENT: gate/speed-baseline.json carries
-    # measured_commit / measured_at (the tree the instrument figures above were
-    # measured on), the population digests, and the wall envelopes' cell.
-    #
-    # WHY A COMMITTED BASELINE. It removes the pairing entirely and makes the
-    # comparison point reviewable. The previous shape ran the last release and
-    # this commit side by side in one job; the ruling above says that bought
-    # nothing, so the release lookup and the second checkout are gone.
-    #
-    # WHY THE BASELINE ONLY RATCHETS DOWN. The comparator refuses a head counter
-    # above baseline x (1 + tolerance) per entry. Separately, the last step
-    # diffs the committed baseline against the MERGE BASE's copy and fails if any
-    # entry went up — otherwise a commit could raise the ceiling it is measured
-    # against in the same push, and the gate would be switched off from inside.
-    #
-    # The population digests DO describe this tree, and this job checks them
-    # (`--population-file`): a commit that adds or removes a test re-derives
-    # the unit-suite digest in the same change (`population_digest.py`).
-    #
-    # The document's measured_commit is the REMOTE head the dispatches resolved
-    # `--ref issue-81-82` against, which is not this branch's current head. That
-    # is not staleness: the document records a measurement and names the tree it
-    # was taken from.
-    #
-    # WHICH CONTROLS SURVIVED, AND WHY.
-    #   * The offline fixtures and pinned inputs are untouched: a measurement of
-    #     a live API is not reproducible, so the same fixtures still build the
-    #     same work every round.
-    #   * The closed-set check (--require-test / --allow-removal) stays, and
-    #     still has to. A gate that measures fewer renderers than it advertises
-    #     is decorative, whatever quantity it is comparing.
-    #   * --selfcheck still runs on the last head round, and still compares SVG
-    #     BYTES across head rounds. That control is byte-identity, not timing, so
-    #     the counter change cannot have weakened it.
-    #   * A failing suite run is NOT a speed verdict — tests.yml owns that. But a
-    #     counter measured over a suite that failed is not comparable either, so
-    #     the run's exit code is deliberately ignored here and the comparator's
-    #     refusal (exit 2, which the step turns into a red exactly as the old
-    #     contract did) is what reports it. The step summary says why nothing
-    #     was compared, because a red box with an empty summary is a red nobody
-    #     can act on.
-    #
-    # Install the pinned test toolchain before measuring. unittest discovery
-    # imports every test_*.py module it collects, so the measuring environment
-    # needs the same requirements/test.txt as the test job. unittest is this
-    # job's runner. If collection/import fails, the comparator reports an environment
-    # failure rather than calling it a measured regression.
+    # The measuring environment needs the same requirements/test.txt as the test job, because unittest
+    # discovery imports every test_*.py. A collection/import failure is reported as an environment failure,
+    # not a measured regression.
 
     needs: changes
     if: needs.changes.outputs.speed == 'run'
@@ -435,34 +300,17 @@ jobs:
     timeout-minutes: 20
 
     env:
-      # NOT THE THRESHOLD. The budget that decides the gate is the per-entry
-      # `tolerance` inside each population of gate/speed-baseline.json, and it is
-      # re-derived whenever the cell or the instrument changes. This one
-      # bounds the TOTAL across the shared population — a second, weaker net
-      # for a case where every entry is under its own tolerance but the sum
-      # has drifted. Named GH_WIDGETS_TOTAL_BUDGET rather than MAX_REGRESSION
-      # so nobody
-      # reads an env var as the gate's threshold when it is not.
+      # Not the threshold: the per-entry `tolerance` in gate/speed-baseline.json decides the gate. This
+      # bounds the TOTAL across the shared population, for every entry under its own tolerance but a
+      # drifted sum.
       GH_WIDGETS_TOTAL_BUDGET: "0.30"
       GH_WIDGETS_ROUNDS: "2"
 
-      # ONE CONVENTION FOR PATHS IN THIS FILE, because three defects in this
-      # branch were all the same mistake: a path resolved against the wrong
-      # root, in a step that then reported success. The unit suite measured
-      # 0.05 CPU seconds because discovery ran one level above the checkout.
-      # The ratchet could not execute because its git commands did. And four
-      # dispatch runs said "No baseline to compare against" while a baseline
-      # sat in the tree, unread, because --baseline was repository-relative
-      # and the step's working directory was its PARENT. Three greens, one
-      # class.
-      #
-      # So: THE CHECKOUT IS THE WORKING DIRECTORY. Every step that touches
-      # the repository declares `working-directory: head` and therefore uses
-      # repository-relative paths throughout, including GH_WIDGETS_BASELINE
-      # below.
-      # NOTHING A STEP WRITES GOES INSIDE THE CHECKOUT: reports and scratch
-      # use $GH_WIDGETS_REPORTS or $RUNNER_TEMP, which are absolute and named as such.
-      # There are exactly two roots in this file and they are named here.
+      # The checkout is the working directory: every step that touches the repository declares
+      # `working-directory: head` and uses repository-relative paths, GH_WIDGETS_BASELINE included. A
+      # path resolved against the workspace instead of the checkout made steps report success while
+      # measuring nothing. Nothing a step writes goes inside the checkout: reports and scratch use the
+      # absolute $GH_WIDGETS_REPORTS or $RUNNER_TEMP.
       GH_WIDGETS_BASELINE: gate/speed-baseline.json
       GH_WIDGETS_REPO: ${{ github.workspace }}/head
       GH_WIDGETS_REPORTS: ${{ github.workspace }}/reports
@@ -485,9 +333,8 @@ jobs:
 
       - name: Probe the counter instrument
         id: probe
-        # The RECORD of why CPU seconds are used: it prints
-        # perf_event_paranoid and yama ptrace_scope, the two kernel settings
-        # that decide whether a deterministic counter is possible at all.
+        # Prints perf_event_paranoid and yama ptrace_scope, the kernel settings that decide whether a
+        # CPU-side deterministic counter is possible.
         working-directory: head
         run: |
           python3 scripts/ci/counter.py --probe > "$RUNNER_TEMP/probe.env"
@@ -504,27 +351,19 @@ jobs:
             --root "$GH_WIDGETS_GH_BENCH_FIXTURE_ROOT"
 
       - name: Measure the unit suite
-        # One statement-count measurement of the suite per round; the count
-        # is deterministic for this collected population.
+        # --cwd is required: the checkout is `head/`, so discovery from its parent $GITHUB_WORKSPACE finds
+        # no tests and the counter measures interpreter startup. Reports go to $GITHUB_WORKSPACE, so the
+        # cwd never moves this output.
         #
-        # --cwd IS NOT OPTIONAL HERE. The checkout is `head/`, so discovery
-        # run from $GITHUB_WORKSPACE, its parent, finds no tests and the
-        # counter measures interpreter startup over a population it never ran.
-        # Reports go to $GITHUB_WORKSPACE, so the cwd never moves this output.
+        # Below the job's 20 minutes, a hang fails this step (given setup under 6 min) rather than cancel
+        # the job mid-step with no log; two 390 s --timeout rounds plus 10 s drains fit.
         #
-        # Below the job's 20, a hang fails this step (given setup under 6 min)
-        # rather than cancel the job mid-step, finalizing no log; two 390 s
-        # --timeout rounds plus 10 s drains fit; the counter prints the output.
-        #
-        # The suite's exit code is deliberately NOT this job's verdict:
-        # tests.yml owns pass/fail. But a counter measured over a suite that
-        # did not run is not comparable, and the step below says so, which is
-        # why a non-zero code is reported here rather than swallowed.
+        # The suite's exit code is not this job's verdict (tests.yml owns it), but it is reported rather
+        # than swallowed because a counter over a suite that did not run is not comparable.
         working-directory: head
         timeout-minutes: 14
         env:
-          # The gated instrument; the baseline records it for both
-          # populations.
+          # The baseline records this instrument for both populations.
           GH_WIDGETS_GH_COUNTER_METRIC: statement_count
           GH_WIDGETS_TEST_TIMEOUT: "120"  # tests/_ghw_watchdog.py
         run: |
@@ -559,12 +398,9 @@ jobs:
           ls -la "$GH_WIDGETS_REPORTS/"
 
       - name: Collect the unit-test population
-        # A collection pass, not a test run: discovery imports the test
-        # modules and builds the suite without executing it. The comparator
-        # digests these node ids and refuses if the population is not the
-        # one the baseline was measured over: a total over other tests is
-        # not a regression or a pass. Re-derive it with
-        # `scripts/ci/population_digest.py --write`.
+        # Collection only: discovery builds the suite without executing it. The comparator digests these
+        # node ids and refuses a population other than the one the baseline was measured over.
+        # Re-derive with `scripts/ci/population_digest.py --write`.
         working-directory: head
         run: |
           mkdir -p "$GH_WIDGETS_REPORTS"
@@ -575,9 +411,7 @@ jobs:
       - name: Run renderer workloads
         env:
           GH_WIDGETS_GH_BENCH_FIXTURE_ROOT: ${{ runner.temp }}/gh7-fixture
-          # Both populations use the statement count; pin the instrument
-          # here so renderer measurements agree with their committed
-          # baseline.
+          # Pinned so renderer measurements agree with their committed baseline.
           GH_WIDGETS_GH_COUNTER_METRIC: statement_count
         working-directory: head
         run: |
@@ -601,43 +435,18 @@ jobs:
 
       - name: Compare
         env:
-          # The exemption list for a workload the harness STILL lists but
-          # which must not be compared: a comma-separated set of workload
-          # node ids. Naming one drops it from the required list, so the
-          # closed-set check will not demand it.
-          #
-          # LEAVING THIS EMPTY IS THE CORRECT DEFAULT, and the ordinary way
-          # to retire a renderer workload is NOT to use this variable: drop
-          # the workload from WORKLOADS instead. Then the harness measures
-          # neither side, the closed-set check has nothing unexplained to
-          # complain about, and no exemption is needed at all.
-          #
-          # IT IS NOT A WAY TO PAPER OVER A DELETED RENDERER. Keeping the
-          # workload in WORKLOADS while deleting its renderer script reds at
-          # the "Run renderer workloads" step instead, because the harness
-          # now fails a missing renderer on the head side — long before this
-          # comparison runs. So a name here only has an effect on a workload
-          # the harness still lists but which is no longer present in the
-          # head reports; anything weaker than that has already failed at the
-          # bench step.
-          #
-          # Every name added weakens the gate for every later commit, so it
-          # belongs in the same commit as the change that motivates it.
+          # Comma-separated workload node ids the harness still lists but which must not be compared;
+          # a named id drops out of the required list. Empty is the correct default: retire a workload by
+          # dropping it from WORKLOADS instead. A deleted renderer script with its workload still listed
+          # reds at "Run renderer workloads", long before this comparison. Every name weakens the gate for
+          # every later commit, so add it in the commit that motivates it.
           GH_WIDGETS_ALLOWED_WORKLOAD_REMOVALS: ""
-        # The comparator comes from the HEAD checkout, so an improvement to
-        # the comparison itself takes effect on the commit that makes it
-        # rather than one baseline re-derivation later.
+        # The comparator comes from the HEAD checkout, so a comparison improvement takes effect on its own commit.
         #
-        # working-directory: head IS LOAD-BEARING HERE, and for a reason worth
-        # reading twice. `$GH_WIDGETS_BASELINE` is repository-relative, so a step running
-        # in the WORKSPACE resolves it against the workspace and silently
-        # finds nothing: the job then reports "No baseline to compare
-        # against" — a legitimate GREEN — while a baseline sits unread in the
-        # tree. Four dispatch runs did exactly that. The gate reported success
-        # while measuring nothing, which is the decorative gate this issue was
-        # filed to remove. Every step that touches the repository therefore
-        # declares this, and one test executes the block with a checkout at
-        # head/ and a baseline in it and fails if the verdict is not rendered.
+        # working-directory: head is load-bearing: `$GH_WIDGETS_BASELINE` is repository-relative, so from
+        # the workspace it silently finds nothing and the job reports "No baseline to compare against", a
+        # legitimate green, while measuring nothing. One test executes this block with a checkout at head/
+        # and fails if the verdict is not rendered.
         working-directory: head
         run: |
           # The unit suite first. Its membership changes by design, so the
@@ -758,8 +567,7 @@ jobs:
 
       - name: Stage a tightened speed baseline
         id: tighten
-        # The comparison must pass first, and only default-branch push
-        # measurements may produce data for the privileged ratchet-push job.
+        # Only default-branch push measurements, after a passing comparison, may feed the privileged ratchet-push job.
         if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         working-directory: head
         env:
@@ -813,28 +621,17 @@ jobs:
           if-no-files-found: error
 
       - name: The committed baseline only ratchets down
-        # Compare the committed baseline with HEAD^1 on PRs, or with
-        # github.event.before on main pushes, so edits cannot raise it freely.
-        # HEAD^1 is the base this merge checkout was built on: it cannot move
-        # mid-run when main tightens (#195). A trailing base is lenient only
-        # about main's later tightens; each landed ratchet commit is judged
-        # by main's own push check. PR raises are judged by the feat:
-        # subjects in this same base_tip window, whether the PR is current
-        # or behind main.
+        # Compares the committed baseline with HEAD^1 on PRs, or github.event.before on main pushes.
+        # HEAD^1 is the base this merge checkout was built on, so it cannot move mid-run when main
+        # tightens (#195); a trailing base is lenient only about main's later tightens, which main's own
+        # push check judges. PR raises are judged by the feat: subjects in the base_tip window.
         #
-        # actions/checkout puts the repository at head/. Run every git command
-        # there; the executed-step tests exercise this working directory.
-        #
-        # On main's push, complete both tips' ancestry before checking the
-        # landed window: shallow history can make merge-base lie without
-        # erroring. A force-push has no verifiable landed window. Unlike
-        # ai-researcher's ratchet, a newly created main ref also fails closed:
-        # its all-zero before tip cannot establish the previous baseline.
-        # A unit-suite raise needs a feat: subject in base_tip..HEAD; on
-        # main's push a squash carries one only when its title starts feat:.
+        # On main's push, both tips' ancestry is completed before checking the landed window, because
+        # shallow history can make merge-base lie without erroring. A force-push or a newly created main
+        # ref (all-zero before tip) has no verifiable window and fails closed.
+        # A unit-suite raise needs a feat: subject in base_tip..HEAD; a squash carries one only when its
+        # title starts feat:.
         if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
-        # The repository is at head/, so every git command in this step has
-        # to run there. See the comment above.
         working-directory: head
         env:
           GH_WIDGETS_EVENT_NAME: ${{ github.event_name }}
@@ -1041,25 +838,16 @@ jobs:
     timeout-minutes: 15
 
     permissions:
-      # Writing the analysis results is the whole point; everything else
-      # stays read-only. The scope holds on pull_request runs too, where
-      # the upload is what files the PR's checks and annotations. GitHub
-      # downgrades it to read for FORK PRs — the untrusted case — so a
-      # fork head cannot write anything with it; a same-repository PR
-      # runs with the trust of its author, who already has write. The PR
-      # gate is therefore not literally read-only; what is guaranteed is
-      # that an untrusted head gets no write.
+      # The upload files the PR's checks and annotations. GitHub downgrades it to read for fork PRs, so
+      # an untrusted head gets no write; a same-repository PR runs with its author's write trust.
       security-events: write
       actions: read
       contents: read
 
     strategy:
       # One entry per language CodeQL analyses here: `actions` for the workflow
-      # files — among the most privileged code in the repository — and `python`
-      # for the renderers. `matrix.language` feeds the job name, the init step's
-      # `languages:` and analyze step's `category:`, so each entry lands as its
-      # own check. The matrix stays a matrix so the next language is a one-line
-      # addition.
+      # files, the most privileged code here, and `python` for the renderers.
+      # `matrix.language` feeds the job name, `languages:` and `category:`, so each entry is its own check.
       fail-fast: false
       matrix:
         include:
@@ -1072,8 +860,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # No `ref:` here, unlike the other workflows: CodeQL must analyse
-          # exactly the commit it will file alerts against, which is the
-          # event's own SHA.
+          # the event's own SHA, the commit it files alerts against.
           persist-credentials: false
 
       - name: Initialize CodeQL
@@ -1081,10 +868,8 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
-          # `security-extended` over the default `security` pack: these scripts
-          # hold a GitHub token, shell out to git, parse untrusted API
-          # responses and write files under a cache root — which is what
-          # the extra precision-medium queries are good at.
+          # These scripts hold a GitHub token, shell out to git, parse untrusted API responses and write
+          # files under a cache root, which the extra precision-medium queries cover.
           queries: security-extended
           config: |
             paths-ignore:
@@ -1153,9 +938,7 @@ jobs:
         with:
           python-version: "3.15"
           cache: pip
-          # The runtime is pure stdlib, but the toolchain manifests
-          # (requirements/*.txt) are what this pip cache keys on. The glob
-          # covers every manifest, including the new ones.
+          # The runtime is pure stdlib; the toolchain manifests are what this pip cache keys on.
           cache-dependency-path: requirements/*.txt
 
       - name: Install actionlint
@@ -1192,8 +975,7 @@ jobs:
         run: zizmor --no-progress .github/workflows/
 
   gates:
-    # Integrity checks run on every event, including documentation-only PRs.
-    # No selector dependency: the required aggregate waits for this verdict.
+    # Runs on every event, documentation-only PRs included, with no selector dependency.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1202,20 +984,11 @@ jobs:
           persist-credentials: false
 
       - name: Check no tracked file carries a merge-conflict marker
-        # A conflict marker can look like prose in a Markdown file, so review
-        # and code-focused gates can miss it: a mechanical check must read
-        # documentation too. git grep reads tracked files from the working
-        # tree, which on a clean checkout is what the repository ships, and
-        # -I keeps a binary from being reported as a match. The three markers
-        # are matched in the shapes git writes them: `<<<<<<< ` and `>>>>>>> `
-        # carry a label after seven characters, and the separator is exactly
-        # seven `=`; diff3's extra `||||||| base` line changes nothing because
-        # the other three are still written. This unconditional job also runs
-        # for documentation-only changes.
-        # Explicit `shell: bash` adds --noprofile --norc on this Ubuntu runner;
-        # pipefail is its only operative delta. The body already guards
-        # `git grep` with `|| found=$?`, so no pipe here can turn "no match"
-        # into a failure the implicit shell would not have.
+        # A conflict marker can look like prose in Markdown, so this check reads documentation too; -I
+        # keeps a binary from matching. `<<<<<<< ` and `>>>>>>> ` carry a label after seven characters and
+        # the separator is exactly seven `=`; diff3's `||||||| base` line adds nothing the other three miss.
+        # Explicit `shell: bash` differs from the implicit shell only in pipefail, and `git grep` is
+        # already guarded with `|| found=$?`.
         shell: bash
         run: |
           # git grep exits 1 for "no match" and above 1 for an error it could
@@ -1233,23 +1006,20 @@ jobs:
           fi
 
       - name: Require this head to carry main's gate-defining commits
-        # Freshness first: a verdict judged against a main since moved on does not carry.
+        # Freshness first: a verdict judged against a main that moved on does not carry.
         if: github.event_name == 'pull_request' || github.ref_name == github.event.repository.default_branch
         uses: Nitjsefnie-Actions/freshness@44b9c75f04adeae14f83cfc1b6692f3b21ca346f # v1.1.1
 
       - name: Refuse a commit whose scope names a workflow outside the ci type
-        # Stems too (CONTRIBUTING.md). After freshness: both fetch main and must read the rebased head.
+        # After freshness: both fetch main and must read the rebased head.
         uses: Nitjsefnie-Actions/commit-scopes@8de5cf8631e2cbb0069ebf840918c07ff5f05f74 # v1.1.0
         with:
           workflow-stems: 'true'
 
   aggregate:
-    # The required check always reports on pull requests and main pushes,
-    # including commits where every path-filtered gate is not applicable.
-    # The push condition keeps a PR branch from producing a second
-    # aggregate verdict on the same head SHA (issues #89 and #91).
-    # release.yml waits on this check, so release is deliberately absent
-    # from the needs graph.
+    # The required check always reports, even where every path-filtered gate is not applicable. The push
+    # condition keeps a PR branch from a second verdict on the same head SHA (#89, #91).
+    # release.yml waits on this check, so release is deliberately absent from needs.
     if: ${{ always() && (github.event_name == 'pull_request'
         || github.event_name == 'workflow_dispatch'
         || (github.event_name == 'push'

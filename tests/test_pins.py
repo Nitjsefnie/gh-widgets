@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for scripts/resolve-repo-pins.py.
-
-    python3 -m unittest discover -v
-
-The script resolves, once and up front, the commit every repo in an audit
-will be blamed at. Its whole value is that both counting methods and both
-arms of a comparison then see identical trees, so the parts tested here are
-the ones that decide WHICH commit a repo gets — the network fetch around
-them is the renderer's own, already covered by test_impact.py.
-"""
+"""Tests for scripts/resolve-repo-pins.py: which commit each repo is pinned at."""
 import contextlib
 import importlib.util
 import io
@@ -39,8 +30,6 @@ impact_loc.configure(_load("ghwidgets_common_under_test",
 
 
 class TestPinManifest(unittest.TestCase):
-    """Which repos get a pin, and which commit each one gets."""
-
     def test_every_blamed_repo_is_pinned_at_its_head(self):
         totals = {"o/a": {"branch": "main", "head": "aaa"},
                   "o/b": {"branch": "trunk", "head": "bbb"}}
@@ -69,8 +58,6 @@ class TestPinManifest(unittest.TestCase):
 
 
 class TestWriteManifest(unittest.TestCase):
-    """The file the renderer reads back."""
-
     def setUp(self):
         self.tmp = Path(_ghw_temp.mkdtemp(prefix="ghw-pinout-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -97,8 +84,7 @@ class TestWriteManifest(unittest.TestCase):
 
 
 class TestEnvFallback(unittest.TestCase):
-    # parse_args runs before load_renderer, so the fallback cannot come from
-    # the helper and is carried inline; these pin the inline expression.
+    # parse_args runs before load_renderer, so the fallback is inline, not from the helper.
 
     def parse(self, env, *argv):
         with mock.patch.dict(os.environ, env, clear=True), \

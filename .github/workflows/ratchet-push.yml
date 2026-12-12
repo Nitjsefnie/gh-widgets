@@ -1,23 +1,15 @@
 name: ratchet push
 
 # The privileged half of the speed ratchet: gate/speed-baseline.json.
-# The comment-share.yml and size-baseline.yml actions commit
-# .github/comment-share.json and .github/size-baseline.json themselves, and
-# tests.yml's test-ratchet report job commits .github/ci-thresholds.json and
-# .github/test-times.json; those records still count as data when judging an
-# artifact's window.
-# Measuring workflows run repository code with read-only access and publish only a
-# tightened JSON record plus the SHA it measured. This workflow treats those
-# bytes as data and pushes them from the protected main-push environment.
-# An artifact applies by a THREE-WAY MERGE of its document with main's
-# current record, using the record at the measured base (base.txt) as the
-# merge base, so a records edit that landed on main in between is preserved
-# instead of overwritten. A merge conflict, an unparseable merged result, or
-# a measured base that carries no copy of the record drops the run green;
-# every surviving merged document then passes the same apply-time validation
-# as before, which still reads main.
-# A cancelled measuring run publishes no eligible artifact (success is required
-# below); producer cancellation is separate, and the next source push measures again.
+# Pushes, from the protected main-push environment, the JSON record and measured SHA that read-only measuring
+# workflows publish, treating them as data.
+# The comment-share and size-baseline actions and tests.yml's test-ratchet job commit the other records
+# (.github/comment-share.json, size-baseline.json, ci-thresholds.json, test-times.json); they count as data
+# when judging an artifact's window.
+# An artifact applies by three-way merge with main's record, base.txt's SHA as merge base, so a records edit
+# that landed on main meanwhile survives. A conflict, unparseable result or base without the record drops the
+# run green; a surviving merge still passes apply-time validation against main.
+# A cancelled measuring run publishes no eligible artifact; the next source push measures again.
 #
 # zizmor flags workflow_run because another branch's event data or code could
 # reach a privileged job. That hazard does not apply here: the job admits only
@@ -33,9 +25,7 @@ on:
 permissions: {}
 
 concurrency:
-  # Queue completed measurements so sibling record artifacts can all land.
-  # queue: max keeps pending runs instead of letting a newly queued run
-  # cancel the one pending (the default queue: single drops all but one).
+  # queue: max keeps every pending run so sibling record artifacts all land (the default drops all but one).
   group: ratchet-push
   cancel-in-progress: false
   queue: max

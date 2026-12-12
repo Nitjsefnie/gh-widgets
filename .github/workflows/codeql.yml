@@ -1,26 +1,14 @@
 name: codeql
 
-# Static security analysis (advanced setup, not the repo-settings "default
-# setup" — the config lives here so it is reviewable in a diff like every
-# other gate). Free on this public repository; findings land in the
-# Security tab rather than turning the build red, so a new query shipping
-# upstream cannot block an unrelated push.
-#
-# TRIGGERS. The consolidated tests workflow scans changed code and reports
-# pull-request results against the contributor head. This schedule re-applies
-# new query packs to code that has not changed since it shipped, updating the
-# Security tab with findings from the default branch.
-#
+# Advanced setup so the config is reviewable in a diff. Findings land in the Security tab, not the build,
+# so a new upstream query cannot block an unrelated push.
+# The tests workflow scans changed code.
 # The weekly cron is not redundant with changed-code scans: CodeQL's query packs are
-# updated continuously, and a new query only ever runs against code that
-# has changed since it shipped. Without the cron, a rule published today
-# would never be applied to a file last touched last year.
+# updated continuously, and a new query only runs against code changed since it shipped.
 
 on:
   schedule:
-    # Wednesday 03:47 UTC. Off the hour and off Monday deliberately: the
-    # top of the hour is when every cron on GitHub fires at once and jobs
-    # queue for a long time.
+    # Wednesday 03:47 UTC, off the hour and off Monday: every cron fires at the top of the hour and jobs queue.
     - cron: '47 3 * * 3'
   workflow_dispatch:
 
@@ -38,25 +26,14 @@ jobs:
     timeout-minutes: 15
 
     permissions:
-      # Writing the analysis results is the whole point; everything else
-      # stays read-only. The scope holds on pull_request runs too, where
-      # the upload is what files the PR's checks and annotations. GitHub
-      # downgrades it to read for FORK PRs — the untrusted case — so a
-      # fork head cannot write anything with it; a same-repository PR
-      # runs with the trust of its author, who already has write. The PR
-      # gate is therefore not literally read-only; what is guaranteed is
-      # that an untrusted head gets no write.
+      # GitHub downgrades this to read for fork PRs, so an untrusted head gets no write.
       security-events: write
       actions: read
       contents: read
 
     strategy:
       # One entry per language CodeQL analyses here: `actions` for the workflow
-      # files — among the most privileged code in the repository — and `python`
-      # for the renderers. `matrix.language` feeds the job name, the init step's
-      # `languages:` and analyze step's `category:`, so each entry lands as its
-      # own check. The matrix stays a matrix so the next language is a one-line
-      # addition.
+      # files and `python` for the renderers. `matrix.language` feeds the job name, `languages:` and `category:`.
       fail-fast: false
       matrix:
         include:
@@ -69,8 +46,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # No `ref:` here, unlike the other workflows: CodeQL must analyse
-          # exactly the commit it will file alerts against, which is the
-          # event's own SHA.
+          # the event's own SHA, which alerts are filed against.
           persist-credentials: false
 
       - name: Initialize CodeQL
@@ -78,10 +54,7 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
-          # `security-extended` over the default `security` pack: these scripts
-          # hold a GitHub token, shell out to git, parse untrusted API
-          # responses and write files under a cache root — which is what
-          # the extra precision-medium queries are good at.
+          # `security-extended` over `security`: these scripts hold a GitHub token, shell out to git and parse untrusted API responses.
           queries: security-extended
           config: |
             paths-ignore:

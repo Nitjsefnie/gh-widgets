@@ -21,7 +21,6 @@ resp = test_responsiveness.resp
 
 
 def item(node_id, owner="other", *, issue=False, merged=True):
-    """Complete authored node, including private and insider filter inputs."""
     node = {
         "id": node_id, "number": 1, "url": f"https://github.com/{owner}/repo/1",
         "createdAt": "2026-01-01T00:00:00Z",
@@ -102,8 +101,6 @@ class CountingAPI(test_render.FakeAPI):
 
 
 class UnitSharing(unittest.TestCase):
-    """The producer publishes one acquisition for both subsequent renderers."""
-
     def setUp(self):
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
@@ -272,8 +269,6 @@ class UnitSharing(unittest.TestCase):
 
 
 class ShareValidation(unittest.TestCase):
-    """Reject corrupt identity and nested item inputs before a renderer sees them."""
-
     def setUp(self):
         self.payload = {
             "version": 1, "invocation_id": "run",

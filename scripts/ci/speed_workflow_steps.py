@@ -1,13 +1,4 @@
-"""Running a workflow step's `run:` body the way the job runs it.
-
-A text assertion cannot fail on a path resolved against the wrong root, so
-the controls that catch that defect have to EXECUTE a step: with the step's
-environment merged and its `working-directory` applied as the cwd, against a
-synthetic tree.
-
-These helpers are shared by the two test modules that need that, and are not
-a test module themselves — `unittest discover` collects `test_*.py` only.
-"""
+"""Run a workflow step's `run:` body as the job runs it, against a synthetic tree."""
 import os
 import re
 import shutil
@@ -19,30 +10,11 @@ WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 
 
 def shell_is_posix() -> bool:
-    """Whether this platform can run the workflow's step bodies at all.
-
-    A SEPARATE answer from `counter.bench_is_runnable()`, and deliberately
-    so. That predicate means "the instrument's facility —
-    resource.getrusage(RUSAGE_CHILDREN) — exists here". This one means "a
-    POSIX shell exists here". A workflow's `run:` body is a bash script,
-    so a control that slices one out and executes it needs bash, and on
-    Windows `bash` resolves to the WSL shim, which exits 1 having printed
-    "Windows Subsystem for Linux has no installed distributions" in
-    UTF-16LE.
-
-    Folding the two together would widen a guard that currently means one
-    precise thing, and the control asserting `bench_is_runnable()` is TRUE
-    wherever the harness can run would then be guarding something broader
-    than it says — which is how a guard becomes a way to make CI green.
-
-    As narrow as the other: it says nothing about correctness, and a test
-    asserting it is TRUE where bash exists is what keeps it from becoming
-    a skip-everything switch.
-    """
+    # Deliberately not `counter.bench_is_runnable()` (RUSAGE_CHILDREN exists):
+    # folding the two would widen that guard. Tests assert this is true where
+    # bash exists, so it cannot become a skip-everything switch.
     if os.name == "nt":
-        # Windows' `bash` is the WSL shim unless a real one is on PATH,
-        # and which one it is depends on the image, not on the code. Probing
-        # is the only honest answer.
+        # `bash` may be the WSL shim (exits 1, prints UTF-16LE), depending on the image.
         return _bash_works()
     return shutil.which("bash") is not None
 
@@ -60,7 +32,6 @@ class StepRunner:
     """Turns a named step out of a workflow into a command you can run."""
 
     def job_env(self):
-        """`jobs.<id>.env`, the mappings every step inherits."""
         lines = self.job_lines()
         start = next(i for i, line in enumerate(lines)
                      if line == "    env:")
@@ -68,7 +39,6 @@ class StepRunner:
 
     @staticmethod
     def job_lines():
-        """The speed job, extracted from the consolidated tests workflow."""
         lines = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8").splitlines()
         start = lines.index("  speed:")
         end = next((index for index in range(start + 1, len(lines))
@@ -78,18 +48,15 @@ class StepRunner:
 
     @classmethod
     def job_text(cls):
-        """Text of the speed job, including its job-level rationale."""
         return "\n".join(cls.job_lines()) + "\n"
 
     def step_text(self, step_name):
-        """One named step's YAML, from its name to the next step."""
         text = self.job_text()
         start = text.index(f"      - name: {step_name}")
         end = text.index("\n      - ", start + 10)
         return text[start:end]
 
     def step_condition(self, step_name):
-        """The step's one-line ``if:`` expression, or None when it has none."""
         declarations = [line.split(":", 1)[1].strip()
                         for line in self.step_text(step_name).splitlines()
                         if line.startswith("        if:")]
@@ -98,12 +65,8 @@ class StepRunner:
         return declarations[0] if declarations else None
 
     def step_run(self, step_name):
-        """One named step as the JOB runs it: (env, working-directory, body).
-
-        A step's `env:` is merged into its environment and its
-        `working-directory` is its cwd; a test that executes the body without
-        both is executing a different command from the one that ships.
-        """
+        # Executing a body without the step's env and working-directory runs a
+        # different command from the one that ships.
         lines = self.job_lines()
         start = lines.index(f"      - name: {step_name}")
         block = []
@@ -125,12 +88,8 @@ class StepRunner:
         return env, working_dir, "\n".join(body) + "\n"
 
     def env_for(self, declared, root, **extra):
-        """A step's environment against the synthetic tree.
-
-        GH_WIDGETS_REPO and GH_WIDGETS_REPORTS are `${{ }}` expressions the
-        runner expands; here they stand for the tree's own paths, which is
-        what makes these tests about the PATHS rather than about the shell.
-        """
+        # GH_WIDGETS_REPO and GH_WIDGETS_REPORTS are `${{ }}` expressions the
+        # runner expands; here they are the synthetic tree's paths.
         # The step's `python3` is the suite's own interpreter, as setup-python makes it.
         path = os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")
         return {**os.environ, "PATH": path,
@@ -146,19 +105,14 @@ class StepRunner:
 
     @staticmethod
     def bash(block, root, working_dir, env):
-        """Run a step body under `bash -e`, with `working-directory` as cwd.
-
-        A step with no declared working-directory runs in the workspace, which
-        is what GitHub does — and what makes removing that key from a step
-        fail the test that executes it.
-        """
+        # No working-directory means the workspace, as on GitHub, so removing
+        # the key from a step fails the test that executes it.
         return subprocess.run(
             ["bash", "-e", "-o", "pipefail", "-c", block],
             cwd=root / working_dir if working_dir else root, env=env,
             capture_output=True, text=True, check=False)
 
     def _step_env(self, block):
-        """The environment a step runs with: job env, then step env."""
         env = dict(self.job_env())
         working_dir = None
         step_env = []
@@ -185,7 +139,6 @@ class StepRunner:
 
     @staticmethod
     def _env_map(lines, indent):
-        """`KEY: value` pairs under an `env:` block."""
         env = {}
         for line in lines:
             text = line.strip()

@@ -1,8 +1,4 @@
-"""Private unit-run sharing with a process-wide request cap of 2.
-
-``limited_request`` accepts GraphQL/REST callables. Two slots limit exposure to
-GitHub's secondary CPU budget; nested pools share slots, cursor pages stay serial.
-"""
+"""Private unit-run sharing with a process-wide request cap of 2."""
 import functools
 import json
 import os
@@ -14,12 +10,12 @@ from pathlib import Path
 import ghwidgets_cache
 
 
+# Two slots limit exposure to GitHub's secondary CPU budget; nested pools share them and cursor pages stay serial.
 MAX_IN_FLIGHT = 2
 _REQUEST_SLOTS = threading.BoundedSemaphore(MAX_IN_FLIGHT)
 
 
 def limited_request(request):
-    """Decorate a request callable with the process-wide in-flight limit."""
     @functools.wraps(request)
     def run(*args, **kwargs):
         with _REQUEST_SLOTS:
@@ -50,7 +46,6 @@ def public_now(token, repos, gql_fn, pace_fn, fields="", dropped_from="the card"
 
 
 def _pooled(group, chunks, pace_fn):
-    """Pool ``group`` over ``chunks``, pacing submissions."""
     from concurrent.futures import ThreadPoolExecutor  # pylint: disable=import-outside-toplevel
     with ThreadPoolExecutor(MAX_IN_FLIGHT) as pool:
         futures = []
@@ -134,7 +129,6 @@ def _items(items, *, issues=False):
 
 
 def validate(payload):
-    """Validate consumed identity and complete lists before writing or reading."""
     _keys(payload, ("version", "invocation_id", "identity", "issues", "prs"))
     if type(payload["version"]) is not int or payload["version"] != 1:  # pylint: disable=unidiomatic-typecheck
         raise ValueError("unsupported shared version")
@@ -151,13 +145,12 @@ def validate(payload):
 
 
 def share_path():
-    """Return the opt-in private artifact location, or None for standalone runs."""
     directory = os.environ.get("GH_WIDGETS_SHARE_DIR")
     return Path(directory) / "authored.json" if directory else None
 
 
 def begin():
-    """Invalidate the prior acquisition before the producer can fall back."""
+    # Runs before the producer can fall back, so a stale artifact is never consumed.
     path = share_path()
     if path is not None:
         with ghwidgets_cache.cache_lock(path) as locked:
@@ -168,7 +161,6 @@ def begin():
 
 
 def write(path, identity, issues, prs):
-    """Publish only a successful acquisition, atomically under the cache lock."""
     payload = {
         "version": 1, "invocation_id": os.environ.get("INVOCATION_ID", ""),
         "identity": {"login": identity.login, "databaseId": identity.database_id,
@@ -181,7 +173,6 @@ def write(path, identity, issues, prs):
 
 
 def load(login):
-    """Use only this account's current unit acquisition; explain live fallbacks."""
     path = share_path()
     reason = "GH_WIDGETS_SHARE_DIR unset"
     if path is not None:

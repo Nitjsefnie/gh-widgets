@@ -1,10 +1,4 @@
-"""Git clone prefetch and scratch ownership for the impact live-code pass.
-
-``impact_loc`` loads this sibling by path and registers it in ``sys.modules``
-so path-loaded consumers share the same state as normal imports. Normal
-imports work when this directory is on the import path. ``configure`` receives
-the renderer's already-loaded shared module at runtime.
-"""
+"""Git clone prefetch and scratch ownership for the impact live-code pass."""
 
 import itertools
 import json
@@ -27,19 +21,16 @@ _CLONE_PROCESSES = set()
 _CLONE_STARTING = set()
 _CLONE_PROCESSES_LOCK = threading.Lock()
 _CLONE_SHUTDOWN = False
-# next(count) elects one handler in a single GIL-held C operation. A nested
-# signal callback returns immediately instead of re-entering cleanup.
+# next(count) elects one handler in a single GIL-held C operation, so a nested signal callback returns instead of re-entering cleanup.
 _SIGNAL_CLEANUP_CLAIMS = itertools.count()
 
 
 def configure(common_module: Any) -> None:
-    """Bind the shared module used by the renderer's live-code pass."""
     global common
     common = common_module
 
 
 def _signal_clone_process(proc, signum):
-    """Signal one tracked clone process, including its POSIX descendants."""
     try:
         if os.name == "posix":
             os.killpg(proc.pid, signum)
@@ -53,7 +44,6 @@ def _signal_clone_process(proc, signum):
 
 
 def _stop_clone_processes(processes, grace_s=1.0):
-    """Terminate clone writers, escalate, and reap each tracked child."""
     processes = tuple(processes)
     for proc in processes:
         _signal_clone_process(proc, signal.SIGTERM)
@@ -76,21 +66,16 @@ def _stop_clone_processes(processes, grace_s=1.0):
 
 
 class _CloneLaunch:
-    """Represent a clone spawn that has not reached process registration."""
+    """A clone spawn that has not reached process registration."""
 
     def __init__(self):
         self.registered = threading.Event()
 
 
 def _run_clone_command(cmd, timeout=300):
-    """Run and track a clone-path Git child until it has been reaped.
-
-    Pool calls overlap blame; synchronous callers block on the spawn worker.
-    """
     with common.timing.track('process', Path(cmd[0]).name):
-        # Python dispatches signals on the main thread. Keep Popen and its registry
-        # lock off that thread so a signal can wait for an atomic spawn/register
-        # operation without blocking the thread that must finish it.
+        # Signals run on the main thread: keep Popen and its registry lock off it, so a signal can wait
+        # for an atomic spawn/register without blocking the thread that must finish it.
         if threading.current_thread() is threading.main_thread():
             result = []
             failure = []
@@ -112,19 +97,14 @@ def _run_clone_command(cmd, timeout=300):
 
 
 def _run_clone_command_worker(cmd, timeout):
-    """Run the Popen and registry transition away from the signal thread."""
     launch = _CloneLaunch()
-    # Publish the pending launch before checking the shutdown gate. If a signal
-    # arrives after publication, its handler waits for this exact transition;
-    # if it arrives before publication, the worker sees the closed gate.
+    # Publish the launch before the shutdown-gate check: a signal after it waits for this transition, one before it finds the gate closed.
     _CLONE_STARTING.add(launch)
     with _CLONE_PROCESSES_LOCK:
         try:
             if _CLONE_SHUTDOWN:
                 raise RuntimeError("clone interrupted by renderer shutdown")
-            # CI covers Linux, macOS, and Windows. POSIX gets a private process
-            # group so signal cleanup also stops Git's helper descendants; on
-            # Windows, retain and terminate the direct Popen child portably.
+            # POSIX gets a private process group so signal cleanup also stops Git's helpers; Windows terminates the direct child.
             proc = subprocess.Popen(
                 cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 start_new_session=os.name == "posix")
@@ -146,20 +126,13 @@ def _run_clone_command_worker(cmd, timeout):
 
 
 def _wait_for_clone_launches():
-    """Wait for spawn attempts published before shutdown closed the gate."""
     for launch in tuple(_CLONE_STARTING):
         launch.registered.wait()
 
 
 def load_repo_pins():
-    """Read the commit manifest named by ``GH_WIDGETS_IMPACT_REPO_PINS``.
-
-    An empty result means "blame whatever the default branch tips are", which
-    is what production does. When a manifest IS named, every failure below is
-    fatal: a pin that quietly degrades to live HEAD would leave two arms of a
-    comparison blaming different trees while still reporting a clean run,
-    which is the exact outcome pinning exists to prevent.
-    """
+    # Empty means production's "blame the default branch tips". A named manifest fails fatally, never
+    # degrading to live HEAD, which would leave two comparison arms blaming different trees unnoticed.
     path = common.env("GH_WIDGETS_IMPACT_REPO_PINS", "").strip()
     if not path:
         return {}
@@ -188,11 +161,7 @@ def load_repo_pins():
 
 
 def selected_shard(pins):
-    """The audit shard ``GH_WIDGETS_IMPACT_SHARD`` names; None when it is unset.
-
-    A shard is a subset of the manifest, so naming one that no pin carries, or
-    any shard while some pin carries none, is fatal rather than a guessed subset.
-    """
+    # A shard no pin carries, or any shard while some pin has none, is fatal rather than a guessed subset.
     raw = os.environ.get("GH_WIDGETS_IMPACT_SHARD", "").strip()
     if not raw:
         return None
@@ -206,13 +175,7 @@ def selected_shard(pins):
 
 
 def checkout_pin(dest, head):
-    """Detach ``dest`` to ``head``, fetching the commit if the clone lacks it.
-
-    A single-branch clone carries the pinned commit whenever it is an ancestor
-    of the branch tip, which is the normal case for a manifest resolved before
-    the run. A force-push can leave it absent, so ask the remote for it once
-    before giving up.
-    """
+    # A force-push can leave the pinned commit out of the single-branch clone, so ask the remote once.
     for fetch_first in (False, True):
         if fetch_first:
             _run_clone_command(
@@ -227,33 +190,22 @@ def checkout_pin(dest, head):
 
 
 def clone_repo(repo, branch, dest, head=None):
-    """Full-clone the default branch into ``dest`` and return its duration.
-
-    ``head`` pins the checkout to one commit, so every arm of a comparison
-    blames the same tree even when the branch moves between runs."""
-    # Clone-size policy: keep complete branch history and blobs because a
-    # partial clone would change blame results. A clone has a 300s deadline;
-    # pack.threads/pack.windowMemory cap index-pack working memory; lookahead
-    # is capped at 16 below (measurement jobs use up to 8). There is no byte
-    # quota on a single full clone, so the deadline bounds how long network
-    # and scratch-disk growth can continue without truncating repository data.
-    # Each later git path/blame command has a 600s deadline and a stdout cap
-    # (GH_WIDGETS_GIT_OUTPUT_CAP_MB, default 512 MiB), independent of clone size.
-    # Peak memory of a --resync is dominated by concurrent clones, not blame,
-    # so cap what each clone's index-pack allocates. Its thread count and delta
-    # window buy throughput that GH_WIDGETS_CLONE_LOOKAHEAD concurrent clones
-    # already provide, while each thread holds its own delta window.
+    # Returns the clone duration. Full history and blobs, since a partial clone would change blame results.
+    # No byte quota: the 300s deadline bounds network and scratch-disk growth without truncating data.
+    # Later git path/blame commands have a 600s deadline and a stdout cap (GH_WIDGETS_GIT_OUTPUT_CAP_MB, default 512 MiB).
+    # A --resync's peak memory is dominated by concurrent clones, so cap each index-pack: the
+    # throughput of more threads or a bigger delta window is already provided by
+    # GH_WIDGETS_CLONE_LOOKAHEAD concurrent clones, and each thread holds its own window.
     cmd = ["git",
            "-c", f"pack.threads={common.env_float('GH_WIDGETS_CLONE_PACK_THREADS', 1):.0f}",
            "-c", f"pack.windowMemory={int(common.env_float('GH_WIDGETS_CLONE_WINDOW_MB', 32))}m",
            "clone", "--single-branch"]
-    # GH_WIDGETS_CLONE_SOURCE_DIR points at local <owner>__<name> mirrors
-    # for offline runs; without a match, the normal GitHub clone stays.
+    # GH_WIDGETS_CLONE_SOURCE_DIR holds local <owner>__<name> mirrors for offline runs.
     source_dir = common.env("GH_WIDGETS_CLONE_SOURCE_DIR")
     local_repo = (Path(source_dir) / repo.replace("/", "__")
                   if source_dir else None)
     if local_repo is not None and local_repo.is_dir():
-        # Use the mirror's default branch so its advertised HEAD is honored.
+        # No --branch: the mirror's advertised HEAD is honored.
         cmd += [str(local_repo), str(dest)]
     else:
         if branch:
@@ -269,9 +221,7 @@ def clone_repo(repo, branch, dest, head=None):
 
 
 def clone_lookahead():
-    """Return clone prefetch depth, clamped to the resource policy ceiling."""
-    # Keep room above the measured depth-8 workflow while bounding transfers
-    # and scratch space when an environment value is accidentally huge.
+    # Room above the measured depth-8 workflow, bounding transfers and scratch space against a huge env value.
     return min(16, max(1, int(common.env_float("GH_WIDGETS_CLONE_LOOKAHEAD", 3))))
 
 
@@ -282,17 +232,15 @@ _SCRATCH_OWNER_LOCK_SUFFIX = ".owner.lock"
 
 
 def _scratch_owner_lock_path(scratch):
-    """Return the adjacent lock path, keeping the Git destination empty."""
+    # Adjacent, so the Git destination stays empty.
     path = Path(scratch)
     return path.with_name(path.name + _SCRATCH_OWNER_LOCK_SUFFIX)
 
 
 def _acquire_scratch_owner_lock(scratch, create):
-    """Acquire an exclusive owner lock, or return None when it is absent."""
     lock_path = _scratch_owner_lock_path(scratch)
     try:
-        # The returned handle deliberately stays open while this process owns
-        # the scratch, so the context manager ends in its caller's cleanup.
+        # The handle stays open while this process owns the scratch; the caller's cleanup closes it.
         stream = lock_path.open("a+b" if create else "r+b")  # pylint: disable=consider-using-with
     except FileNotFoundError:
         if create:
@@ -316,7 +264,6 @@ def _acquire_scratch_owner_lock(scratch, create):
 
 
 def _release_scratch_owner_lock(stream):
-    """Release a scratch ownership lock and close its descriptor."""
     if stream is None:
         return
     try:
@@ -334,7 +281,6 @@ def _release_scratch_owner_lock(stream):
 
 
 def register_scratch_dir(path):
-    """Register a new scratch path and hold its cross-process owner lock."""
     scratch = Path(path)
     _SCRATCH_DIRS.add(scratch)
     try:
@@ -346,7 +292,7 @@ def register_scratch_dir(path):
 
 
 def _retry_readonly_scratch_removal(func, path, error):
-    """Make read-only Git files writable and retry their removal."""
+    # Git object files are read-only.
     if isinstance(error, tuple):
         error = error[1]
     is_permission_error = isinstance(error, PermissionError)
@@ -361,7 +307,6 @@ def _retry_readonly_scratch_removal(func, path, error):
 
 
 def remove_scratch_dir(path):
-    """Remove one scratch directory and forget it from signal cleanup."""
     scratch = Path(path)
     _release_scratch_owner_lock(_SCRATCH_LOCKS.pop(scratch, None))
     try:
@@ -381,14 +326,11 @@ def remove_scratch_dir(path):
 
 
 def _handle_scratch_signal(signum, _frame):
-    """Remove every in-flight clone before exiting with signal status."""
     global _CLONE_SHUTDOWN
     if next(_SIGNAL_CLEANUP_CLAIMS):
         return
-    # Do not acquire _CLONE_PROCESSES_LOCK here: the interrupted main thread
-    # may have been inside Popen while holding it. Closing the gate first and
-    # waiting on pre-published launch records preserves registration without
-    # taking that lock from the signal handler.
+    # Never take _CLONE_PROCESSES_LOCK here: the interrupted main thread may hold it inside Popen.
+    # Closing the gate, then waiting on pre-published launch records, preserves registration without it.
     _CLONE_SHUTDOWN = True
     _wait_for_clone_launches()
     processes = tuple(_CLONE_PROCESSES)
@@ -399,7 +341,6 @@ def _handle_scratch_signal(signum, _frame):
 
 
 def install_scratch_signal_handlers():
-    """Install clone cleanup handlers once, from the main thread only."""
     global _SIGNAL_HANDLERS_INSTALLED
     if _SIGNAL_HANDLERS_INSTALLED \
             or threading.current_thread() is not threading.main_thread():
@@ -410,9 +351,7 @@ def install_scratch_signal_handlers():
 
 
 def scavenge_scratch_dirs():
-    """Remove abandoned impact clones older than the configured age."""
-    # Age is the cheap stale-candidate gate. A cross-process owner lock is
-    # required before deletion so a live sibling render remains untouched.
+    # Age is the cheap stale gate; the cross-process owner lock keeps a live sibling render untouched.
     max_age = max(0, common.env_float(
         "GH_WIDGETS_IMPACT_SCRATCH_MAX_AGE_HOURS", 24))
     cutoff = time.time() - max_age * 60 * 60
@@ -431,7 +370,6 @@ def scavenge_scratch_dirs():
 
 
 def prefetched_clones(moved, depth=None, *, clone_fn=None, lookahead_fn=None):  # pylint: disable=too-many-locals
-    """Yield clone results in order while running the next clones ahead."""
     if clone_fn is None:
         clone_fn = clone_repo
     if lookahead_fn is None:
@@ -463,8 +401,7 @@ def prefetched_clones(moved, depth=None, *, clone_fn=None, lookahead_fn=None):  
 
     try:
         for i, entry in enumerate(moved):
-            # Top the queue up BEFORE blocking, so the wait for repo i is also
-            # clone time for i+1..i+depth.
+            # Top up before blocking, so waiting for repo i is also clone time for i+1..i+depth.
             for ahead in range(i, i + depth + 1):
                 start(ahead)
             t0 = time.monotonic()

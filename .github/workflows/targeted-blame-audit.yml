@@ -1,33 +1,15 @@
 name: targeted-blame-audit
 
-# Proves the counting method production actually renders with.
-#
-# render-impact.py defaults to GH_WIDGETS_BLAME_METHOD=targeted: it blames only
-# the files
-# our own commits touched, rather than running git-fame over every file. That
-# is ~9x faster and its failure mode is a SILENT UNDER-COUNT — a smaller number
-# on the card, never an error — so it cannot be left to a human to think of
-# checking. GH_WIDGETS_BLAME_METHOD=both runs git-fame as well and compares
-# the two per
-# repo; the renderer exits non-zero on any disagreement, which is what fails
-# this workflow.
-#
-# Every repo is pinned to one commit, resolved once by the pins job, so the two
-# methods provably blame the same tree rather than whatever each clone happened
-# to fetch. The pins job also splits the repos into shards balanced on their
-# GitHub disk usage, and each audit job blames one shard
-# (GH_WIDGETS_IMPACT_SHARD), so the shards run in parallel.
-#
-# This workflow is the correctness check; gitfame-resync-memory.yml is
-# dispatch-only measurement.
-#
-# Read-only: it renders into a temporary directory, publishes nothing, and
-# touches only public GitHub data.
+# Audits the counting method production renders with.
+# The default targeted method (~9x faster) blames only files our commits touched, and fails as a silent under-count;
+# GH_WIDGETS_BLAME_METHOD=both also runs git-fame and the renderer exits non-zero on any per-repo disagreement.
+# The pins job fixes one commit per repo so both methods blame the same tree, and splits repos into shards balanced
+# on GitHub disk usage; each audit job takes one (GH_WIDGETS_IMPACT_SHARD).
+# Read-only: renders into a temporary directory, publishes nothing.
 
 on:
   schedule:
-    # GitHub delays scheduled events under load — a run created an hour after
-    # its cron time is normal, not a fault.
+    # GitHub delays scheduled runs under load, by an hour or more.
     - cron: "23 5 * * 1"
   workflow_dispatch:
     inputs:
@@ -60,9 +42,7 @@ jobs:
     timeout-minutes: 15
 
     env:
-      # A schedule event carries NO inputs, so every `inputs.x` resolves
-      # through its `|| default`. Without that the audit would run with an
-      # empty identity and pass by measuring the wrong thing.
+      # A schedule event carries no inputs, so every `inputs.x` needs its `|| default`.
       GH_WIDGETS_GH_USER: ${{ inputs.user || 'Nitjsefnie' }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -72,9 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Nothing in this workflow pushes. Leaving the job token in
-          # .git/config lets any later step — or anything a dependency
-          # pulls in — reuse it.
+          # Nothing here pushes; a token left in .git/config is reusable by any later step.
           persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -98,11 +76,10 @@ jobs:
   audit:
     needs: pins
     runs-on: ubuntu-latest
-    # A full re-blame of one shard's repos, twice over (git-fame and
-    # targeted), with no cache to fall back on.
+    # A full re-blame of one shard's repos by both methods, with no cache.
     timeout-minutes: 40
     strategy:
-      # Each shard's verdict stands alone; a red one must not cancel the rest.
+      # A red shard must not cancel the rest.
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.pins.outputs.shards) }}
@@ -142,9 +119,7 @@ jobs:
         env:
           GH_WIDGETS_BLAME_METHOD: both
           GH_WIDGETS_IMPACT_REPO_PINS: /tmp/pins.json
-          # Bot counts never touch the line counts audited here, and six
-          # shards would each repeat the bot-PR walk against the job token's
-          # API budget.
+          # Bot counts do not affect the audited line counts, and each shard would repeat the bot-PR walk on the token's API budget.
           GH_WIDGETS_IMPACT_COUNT_BOT_PRS: "1"
           GH_WIDGETS_OUT_DIR: /tmp/out
         run: |

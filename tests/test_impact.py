@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for render-impact.py's external dependency, git-fame.
-
-    python3 -m unittest discover -v
-
-render-impact.py shells out to `git fame` for its blame pass. Stock git-fame
-blames one file per subprocess serially; the pinned
-Nitjsefnie-OSC/git-fame build adds `--jobs`.
-
-These tests pin the CAPABILITY, not the timing — a timing assertion would be
-flaky on a shared box, and a slow run is not a wrong run. The invariant that
-matters is that parallelism does not change the numbers.
-"""
+"""Tests for render-impact.py and its git-fame dependency."""
 import importlib.util
 import io
 import json
@@ -50,11 +39,8 @@ def git(*args, cwd):
 
 
 def fame(cwd, *extra):
-    # Deliberately the `git fame` form here, not `git-fame`: this is the same
-    # `git fame` dispatch path render-impact.py's blame_repo uses, plus `-s`
-    # (--silent-progress) so the test run stays quiet. Only `--help` is
-    # special-cased by git's dispatcher, which is why the capability probe
-    # below uses the hyphenated binary.
+    # The `git fame` form, as blame_repo uses; only `--help` is special-cased by
+    # git's dispatcher, so the capability probe below uses `git-fame`.
     out = subprocess.run(["git", "fame", "-s", "-e", "-w", "--format", "json", *extra],
                          cwd=str(cwd), capture_output=True, text=True, check=True)
     return out.stdout
@@ -68,8 +54,6 @@ class TestImpactGolden(unittest.TestCase):
 
 
 class TestImpactCacheLoading(unittest.TestCase):
-    """The impact wrapper keeps structural validation at its boundary."""
-
     def test_validating_wrapper_rejects_shape_generic_loader_accepts(self):
         payload = {
             "version": render_impact.CACHE_VERSION,
@@ -90,8 +74,6 @@ class TestImpactCacheLoading(unittest.TestCase):
 
 
 class TestImpactModuleSplit(unittest.TestCase):
-    """The clone/blame implementation lives in a sibling module."""
-
     def test_loc_module_is_loaded_from_render_impact_directory(self):
         loc_module = getattr(render_impact, "_LOC_MODULE")
         loc_path = getattr(loc_module, "__file__", None)
@@ -103,9 +85,8 @@ class TestImpactModuleSplit(unittest.TestCase):
                          Path(render_path).parent)
 
 
+# Pins the capability, not timing: a timing assertion is flaky on a shared box.
 class TestGitFameParallel(unittest.TestCase):
-    """The blame pass depends on a git-fame that supports --jobs."""
-
     @classmethod
     def setUpClass(cls):
         if shutil.which("git-fame") is None:
@@ -128,14 +109,9 @@ class TestGitFameParallel(unittest.TestCase):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def test_jobs_option_supported(self):
-        """The pinned build must accept --jobs.
-
-        Fails on stock git-fame from PyPI, which is the point: without the
-        patch the blame pass is serial and render-impact runs take minutes.
-        """
-        # `git-fame`, NOT `git fame` — git rewrites `git <cmd> --help` into
-        # `man git-<cmd>`, which reports no manual entry and would make this
-        # assertion fail against a correctly patched build.
+        # Fails on stock PyPI git-fame: without --jobs the blame pass is serial
+        # and runs take minutes. `git-fame`, not `git fame`: git rewrites
+        # `git <cmd> --help` into `man git-<cmd>`, which would fail a patched build.
         help_text = subprocess.run(["git-fame", "--help"],
                                    capture_output=True, text=True, check=True).stdout
         self.assertIn("--jobs", help_text,
@@ -143,7 +119,6 @@ class TestGitFameParallel(unittest.TestCase):
                       "Nitjsefnie-OSC build (see CLAUDE.md)")
 
     def test_parallel_matches_serial(self):
-        """Parallelism must not change the counts render-impact reads."""
         serial = json.loads(fame(self.tmp, "-j", "1"))
         parallel = json.loads(fame(self.tmp, "-j", "4"))
         self.assertEqual(serial, parallel)
@@ -151,8 +126,6 @@ class TestGitFameParallel(unittest.TestCase):
 
 
 class TestGitFameRuntimeCheck(unittest.TestCase):
-    """The runtime check must be self-proving: loud on success, not silent."""
-
     @classmethod
     def setUpClass(cls):
         if shutil.which("git-fame") is None:
@@ -163,8 +136,7 @@ class TestGitFameRuntimeCheck(unittest.TestCase):
             raise unittest.SkipTest("git-fame is not installed")
 
     def test_check_is_noisy_on_success(self):
-        """Success must print — a silent success cannot be distinguished from
-        the check never having run, which is the whole point of it."""
+        # A silent success is indistinguishable from the check never having run.
         buf = io.StringIO()
         with redirect_stdout(buf):
             ok = render_impact.check_git_fame()
@@ -176,12 +148,9 @@ class TestGitFameRuntimeCheck(unittest.TestCase):
 
 
 class TestGitFameRuntimeCheckAlarms(unittest.TestCase):
-    """The alarm branches must also be self-proving; a silent regression is
-    the worst kind. These tests deliberately manipulate PATH so they run even
-    on boxes where the real git-fame is absent or already patched."""
+    # PATH is replaced so these run where the real git-fame is absent or patched.
 
     def _check_with_path(self, path):
-        """Run check_git_fame() with PATH replaced by *path*, capturing stdout."""
         buf = io.StringIO()
         with mock.patch.dict(os.environ, {"PATH": path}):
             with redirect_stdout(buf):
@@ -194,7 +163,6 @@ class TestGitFameRuntimeCheckAlarms(unittest.TestCase):
         "Windows reaches the CHECK FAILED branch instead, and that branch "
         "is covered by the next test on every OS")
     def test_stock_git_fame_warns_instead_of_lieing(self):
-        """A git-fame without --jobs is detected and warned about."""
         with _ghw_temp.tempdir() as td:
             fake_bin = Path(td)
             script = fake_bin / "git-fame"
@@ -209,7 +177,6 @@ class TestGitFameRuntimeCheckAlarms(unittest.TestCase):
         self.assertIn("WARNING", out)
 
     def test_missing_git_fame_fails_loudly(self):
-        """git-fame missing from PATH must not be treated as success."""
         with _ghw_temp.tempdir() as td:
             ok, out = self._check_with_path(td)
         self.assertFalse(ok, "missing git-fame must be rejected")
@@ -222,12 +189,8 @@ def fake_moved(n):
 
 
 class TestPrefetchedClones(unittest.TestCase):
-    """The clone prefetch must not change WHAT is blamed, only when it starts.
-
-    The failure contract is the delicate part: a repo whose clone fails still
-    has to hand its error to the consumer AND leave the prefetch chain
-    running, or one dead repo silently serialises every repo after it.
-    """
+    # A repo whose clone fails must hand its error over and keep the prefetch
+    # chain running, or one dead repo serialises every repo after it.
 
     def test_yields_every_repo_in_order(self):
         seen = []
@@ -243,13 +206,8 @@ class TestPrefetchedClones(unittest.TestCase):
         self.assertEqual(cl.call_count, 5)
 
     def test_clone_runs_ahead_of_the_consumer(self):
-        """By the time repo i is handed over, repo i+1's clone is under way.
-
-        The generator SUBMITS the next clone before yielding, so the worker
-        thread may not have entered clone_repo at the instant the consumer
-        looks. Waiting for the count (rather than asserting it immediately)
-        tests that the prefetch happens without depending on thread timing.
-        """
+        # The generator submits the next clone before yielding, so the worker may
+        # not have entered clone_repo yet: poll for the count instead of asserting.
         started = []
         lock = threading.Lock()
 
@@ -308,9 +266,7 @@ class TestPrefetchedClones(unittest.TestCase):
 
 
 class TestTargetedCounts(unittest.TestCase):
-    """The fast path's failure mode is a silent ZERO, so its author matching
-    gets regression tests rather than trust. Both bugs below were real: each
-    made a repo we HAD contributed to report no lines at all."""
+    # The fast path fails as a silent zero, so author matching is pinned.
 
     @classmethod
     def setUpClass(cls):
@@ -334,13 +290,13 @@ class TestTargetedCounts(unittest.TestCase):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def test_plus_in_address_is_not_a_regex(self):
-        """`75166987+x@...` as a regex matches nothing -- and looks like zero."""
+        # As a regex the `+` matches nothing, which reads as zero lines.
         found = render_impact.our_touched_files(self.tmp, {self.email.lower()})
         self.assertIn("ours.txt", found)
         self.assertNotIn("theirs.txt", found)
 
     def test_matching_is_case_insensitive(self):
-        """Addresses are lower-cased for comparison; --author is not."""
+        # Addresses are lower-cased for comparison; --author is not.
         found = render_impact.our_touched_files(self.tmp, {self.email.lower()})
         self.assertTrue(found, "lower-cased address matched no commit")
 
@@ -356,9 +312,8 @@ class TestTargetedCounts(unittest.TestCase):
         self.assertEqual((ours, total), (ref_ours, ref_total))
 
     def test_blank_line_only_file_is_excluded(self):
-        """git-fame picks text files with `git grep -I .`, so a file of only
-        blank lines is not a text file to it. Counting its lines anyway was a
-        real +5 on one repo and +1 on another."""
+        # git-fame picks text files with `git grep -I .`, so a blank-only file is
+        # not one to it.
         blank = self.tmp / "blank.txt"
         blank.write_text("\n\n\n")
         git("add", "-A", cwd=self.tmp)
@@ -379,13 +334,8 @@ class TestTargetedCounts(unittest.TestCase):
 
 
 class TestTargetedRenames(unittest.TestCase):
-    """Our lines survive under paths our own history never mentions.
-
-    This is what took `targeted` back out of production once: a rename made
-    by somebody ELSE after our commit moved the lines, and selecting candidate
-    files by the paths our commits name missed them entirely -- silently, as a
-    smaller number.
-    """
+    # A rename by somebody else after our commit moves our lines; choosing
+    # candidate files by the paths our commits name misses them, silently.
 
     def setUp(self):
         self.tmp = Path(_ghw_temp.mkdtemp(prefix="ghw-rename-"))
@@ -420,20 +370,17 @@ class TestTargetedRenames(unittest.TestCase):
         self.assertEqual(self._ours(), 3, "lines lost through a rename CHAIN")
 
     def test_move_into_a_directory_keeping_the_basename(self):
-        """The case `git log` recorded no rename edge for: same basename, new
-        directory. Recovered by matching basenames of vanished paths."""
+        # `git log` records no rename edge here; recovered by matching basenames
+        # of vanished paths.
         (self.tmp / "sub").mkdir()
         git("mv", "ours.txt", "sub/ours.txt", cwd=self.tmp)
         git("commit", "-qm", "relocate", cwd=self.tmp)
         self.assertEqual(self._ours(), 3, "lines lost through a directory move")
 
     def test_rename_before_our_commit_does_not_break_a_later_one(self):
-        """The scan is bounded to renames newer than our earliest commit.
-
-        That is sound because a rename older than our commit is already
-        reflected in the path our own history records — but only if a LATER
-        rename is still followed, which is what this pins.
-        """
+        # The scan covers only renames newer than our earliest commit, since older
+        # ones are already in the path our history records; a later one must still
+        # be followed.
         git("mv", "seed.txt", "seed-renamed.txt", cwd=self.tmp)
         git("commit", "-qm", "rename before we arrive", cwd=self.tmp)
         (self.tmp / "later.txt").write_text("a\nb\n")
@@ -445,7 +392,6 @@ class TestTargetedRenames(unittest.TestCase):
         self.assertEqual(self._ours(), 5, "post-commit rename was not followed")
 
     def test_untouched_repo_still_counts_nothing(self):
-        """The recovery paths must not invent lines for a repo we never touched."""
         ours, _total = render_impact.targeted_counts(self.tmp,
                                                      {"nobody@example.com"})
         self.assertEqual(ours, 0)
@@ -456,15 +402,9 @@ if __name__ == "__main__":
 
 
 class TestCloneLookahead(unittest.TestCase):
-    """Depth is a tuning knob, so its bounds are part of the contract."""
-
     def test_depth_caps_concurrent_clones(self):
-        """At most `depth` clones RUN at once, however many are queued.
-
-        The generator submits indices i..i+depth, but the pool has `depth`
-        workers, so the surplus waits its turn. That cap is the contract worth
-        pinning: it bounds the disk and the concurrent transfers.
-        """
+        # The generator submits i..i+depth but the pool has `depth` workers; the
+        # cap bounds disk use and concurrent transfers.
         gate = threading.Event()
         started, lock = [], threading.Lock()
 
@@ -541,7 +481,6 @@ class TestImpactTimeDecay(unittest.TestCase):
                 "closedAt": stamp, "repository": cls.repository(repo)}
 
     def test_pr_decay_averages_merges_instead_of_refreshing_the_repo(self):
-        """One fresh merge must not make an old merge fresh again."""
         repo = "outside/project"
         prs = [self.pull_request(repo, 0), self.pull_request(repo, 7)]
         totals = {repo: {"merged_prs": 4}}
@@ -555,7 +494,6 @@ class TestImpactTimeDecay(unittest.TestCase):
         self.assertAlmostEqual(rows[0][0], 0.7625)
 
     def test_unknown_merge_date_fails_loudly(self):
-        """A merged contribution without a timestamp must not get full credit."""
         repo = "outside/project"
         prs = [self.pull_request(repo, None), self.pull_request(repo, 7)]
         totals = {repo: {"merged_prs": 4}}
@@ -566,7 +504,6 @@ class TestImpactTimeDecay(unittest.TestCase):
                 render_impact.pr_table(prs, totals, frozenset(), knobs)
 
     def test_closed_date_backs_up_missing_merge_date(self):
-        """An inferred merge must age from its known closure date."""
         repo = "outside/project"
         pr = self.pull_request(repo, None)
         pr["closedAt"] = self.stamp(7)
@@ -579,7 +516,6 @@ class TestImpactTimeDecay(unittest.TestCase):
         self.assertAlmostEqual(rows[0][0], 0.2625)
 
     def test_updated_date_backs_up_missing_merge_and_close_dates(self):
-        """A merged record with only its last update can still be aged."""
         repo = "outside/project"
         pr = self.pull_request(repo, None)
         pr["updatedAt"] = self.stamp(7)
@@ -596,7 +532,6 @@ class TestImpactTimeDecay(unittest.TestCase):
         self.assertAlmostEqual(rows[0][0], 0.2625)
 
     def test_issue_decay_uses_completion_date(self):
-        """Issue impact begins aging from maintainer acceptance."""
         repo = "outside/project"
         issues = [self.issue(repo, 7)]
         totals = {repo: {"issues": 2}}
@@ -610,7 +545,6 @@ class TestImpactTimeDecay(unittest.TestCase):
         self.assertAlmostEqual(rows[0][0], 0.2625)
 
     def test_decay_changes_ranking_instead_of_only_the_label(self):
-        """A smaller fresh contribution should pass a larger stale one."""
         old = "outside/old"
         fresh = "outside/fresh"
         prs = ([self.pull_request(old, 7) for _ in range(2)]
@@ -625,7 +559,6 @@ class TestImpactTimeDecay(unittest.TestCase):
         self.assertEqual(rows[0][-1], fresh)
 
     def test_display_anchor_renormalises_the_leader_to_ten(self):
-        """The strongest row always reads 10.00 on a full-width bar."""
         repo = "outside/project"
         prs = [self.pull_request(repo, 7)]
         totals = {repo: {"merged_prs": 2}}
@@ -642,7 +575,6 @@ class TestImpactTimeDecay(unittest.TestCase):
         self.assertIn('width="480.0" height="3"', svg)
 
     def test_decay_shows_in_the_gap_below_the_leader(self):
-        """Renormalising the leader must not flatten the rows beneath it."""
         fresh, stale = "outside/fresh", "outside/stale"
         prs = ([self.pull_request(fresh, 0) for _ in range(3)]
                + [self.pull_request(stale, 7) for _ in range(2)])
@@ -662,7 +594,6 @@ class TestImpactTimeDecay(unittest.TestCase):
         self.assertIn('>3.50</text>', svg)
 
     def test_anchor_ignores_rows_dropped_below_the_top_five(self):
-        """A sixth repo falling off the card must not rescale the five."""
         prs, totals = [], {}
         for i in range(5):
             repo = f"outside/fresh-{i}"
@@ -696,13 +627,8 @@ class TestImpactTimeDecay(unittest.TestCase):
 
 
 class TestTopRowsFlag(unittest.TestCase):
-    """`-n/--top` controls how many rows each section renders.
-
-    The default stays five, the flag only widens (or narrows) what is shown,
-    and it must never touch the ten-point anchor — that is computed over
-    every qualifying row precisely so the number a repo shows does not depend
-    on how many rows happen to be rendered.
-    """
+    # The ten-point anchor is computed over every qualifying row, so a repo's
+    # number does not depend on how many rows render.
 
     @staticmethod
     def rows(count):
@@ -737,7 +663,6 @@ class TestTopRowsFlag(unittest.TestCase):
         self.assertEqual(self.rendered_repos(svg), list(range(3)))
 
     def test_anchor_is_independent_of_top_n(self):
-        """Row two reads the same score whether or not row eight is shown."""
         narrow = self.section(self.rows(8), top_n=2)
         wide = self.section(self.rows(8), top_n=8)
         self.assertIn('>10.00</text>', narrow)
@@ -766,8 +691,6 @@ class TestTopRowsFlag(unittest.TestCase):
 
 
 class TestTopRowsArgument(unittest.TestCase):
-    """The CLI half of `-n`: parsed, defaulted, and validated."""
-
     def parse(self, *argv):
         with mock.patch.object(
                 sys, "argv",
@@ -796,9 +719,6 @@ class TestTopRowsArgument(unittest.TestCase):
 
 
 class EnvDefaults(unittest.TestCase):
-    """The argparse defaults read the env through common.env: the prefixed
-    name wins, and the bare unprefixed spelling still feeds the default."""
-
     CASES = (
         ("user", "GH_USER", "bare", "prefixed", ("--token", "t")),
         ("token_file", "GH_TOKEN_FILE", "/bare/t", "/prefixed/t",
@@ -829,14 +749,8 @@ class EnvDefaults(unittest.TestCase):
 
 
 class TestRepoPins(unittest.TestCase):
-    """`GH_WIDGETS_IMPACT_REPO_PINS` fixes the commit each repo is blamed at.
-
-    Without it, two runs — or two arms of one comparison — clone whatever the
-    default branch tips are at the moment each clone happens, so a repo that
-    moves mid-comparison silently makes the arms incomparable. Every failure
-    mode here is therefore fatal rather than skipped: an unhonoured pin that
-    degrades to live HEAD is exactly the outcome the manifest exists to stop.
-    """
+    # Every failure here is fatal, not skipped: a pin that degrades to live HEAD
+    # makes runs of a moving repo incomparable, which the manifest exists to stop.
 
     loc = getattr(render_impact, "_LOC_MODULE")
 
@@ -886,8 +800,6 @@ class TestRepoPins(unittest.TestCase):
 
 
 class TestPinnedUpdateLoc(unittest.TestCase):
-    """The manifest has to reach the clone, not just be parsed."""
-
     loc = getattr(render_impact, "_LOC_MODULE")
 
     def moved_with(self, pins, totals):
@@ -936,8 +848,6 @@ class TestPinnedUpdateLoc(unittest.TestCase):
 
 
 class TestCheckoutPin(unittest.TestCase):
-    """Honouring a pin against a real repository."""
-
     loc = getattr(render_impact, "_LOC_MODULE")
 
     def setUp(self):
@@ -996,12 +906,8 @@ class TestCheckoutPin(unittest.TestCase):
 
 
 class TestMethodAgreementGate(unittest.TestCase):
-    """Under `both`, a disagreement has to end the run non-zero.
-
-    Printing the comparison is not enough: a caller that can only grep the log
-    has nothing to fail on, and a log nobody parses makes the audit
-    indistinguishable from not running one.
-    """
+    # Printing the comparison is not enough: a caller that can only grep the log
+    # has nothing to fail on.
 
     loc = getattr(render_impact, "_LOC_MODULE")
 

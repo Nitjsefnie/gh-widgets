@@ -40,10 +40,8 @@ class TestQuotedNamesAgree(unittest.TestCase):
         git("config", "user.name", "Us", cwd=cls.tmp)
         git("config", "user.email", "us@example.com", cwd=cls.tmp)
         git("config", "core.quotePath", "true", cwd=cls.tmp)
-        # Git C-quotes `"`, `\` and control bytes under any setting, a
-        # newline-split listing trims the outer spaces, and `blame` reads a
-        # leading `-` as an option, and a name that is not UTF-8 decodes
-        # lossily; both methods must count every one.
+        # Git C-quotes `"`, `\` and control bytes, a newline-split listing trims outer spaces,
+        # `blame` reads a leading `-` as an option, and non-UTF-8 names decode lossily.
         names = ["plain.txt", "sp ace.txt", "α.txt", "-dash.txt"]
         if os.name == "posix":
             names += ['a"b.txt', "a\\b.txt", "tab\tx.txt",
@@ -77,8 +75,6 @@ class TestQuotedNamesAgree(unittest.TestCase):
 @unittest.skipUnless(sys.platform.startswith("linux"),
                      "macOS and Windows refuse names that are not UTF-8")
 class TestTargetedNonUtf8Names(unittest.TestCase):
-    """Targeted counting alone, so it runs where git-fame is absent."""
-
     def test_names_that_are_not_utf8_are_blamed_under_their_bytes(self):
         tmp = Path(_ghw_temp.mkdtemp(prefix="ghw-non-utf8-"))
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)

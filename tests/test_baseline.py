@@ -1,11 +1,4 @@
-"""Tests for the committed baseline's shape and its refusals.
-
-`scripts/ci/baseline.py` answers one question — is this document one we are
-willing to judge against? — and every line of it is a way of saying no; a
-baseline that validates when it should not is a gate comparing against a
-number nobody can account for. `scripts/ci` is not a package and deliberately
-has no `__init__.py`, so the module is loaded by path.
-"""
+"""Tests for the committed baseline's shape and its refusals."""
 import contextlib
 import copy
 import importlib.util
@@ -22,7 +15,7 @@ BASELINE_FILE = REPO_ROOT / "gate/speed-baseline.json"
 
 
 def load_baseline():
-    """baseline.py by path — scripts/ci is not a package."""
+    # scripts/ci has no __init__.py, so modules load by path.
     path = REPO_ROOT / "scripts" / "ci" / "baseline.py"
     spec = importlib.util.spec_from_file_location("ghw_baseline_test", path)
     if spec is None or spec.loader is None:
@@ -37,7 +30,6 @@ baseline = load_baseline()
 
 
 def load_comparator():
-    """`compare_counters` by path — scripts/ci is not a package."""
     path = REPO_ROOT / "scripts" / "ci" / "compare_counters.py"
     spec = importlib.util.spec_from_file_location("ghw_comparator_test", path)
     if spec is None or spec.loader is None:
@@ -54,7 +46,6 @@ DIGEST = "a" * 64
 
 
 def document():
-    """A valid document, for each test to break in one specific way."""
     return {
         "schema": 4,
         "basis": "why this number sits here",
@@ -87,7 +78,6 @@ class TestValidation(unittest.TestCase):
         return path
 
     def refusal(self, payload, fragment):
-        """The message the refusal must carry, for the rule under test."""
         with self.assertRaises(baseline.ComparisonError) as caught:
             baseline.read_baseline(self.write(payload))
         self.assertIn(fragment, str(caught.exception))
@@ -195,7 +185,6 @@ class TestSchemaFive(TestValidation):
 
     @staticmethod
     def seeded(entries=None, seeds=None):
-        """A schema-5 document, seeded or not."""
         payload = document()
         payload["schema"] = 5
         population = payload["populations"]["unit-suite"]
@@ -427,12 +416,7 @@ class TestRatchet(unittest.TestCase):
 
 
 class TestDeclaredRaises(unittest.TestCase):
-    """A raise is allowed only when declared, and the declaration is checked.
-
-    A declared raise must name a slot that actually went up, a slot declared
-    both removed and raised is a contradiction, and every undeclared raise
-    stays a failure.
-    """
+    """A raise is allowed only when declared, and the declaration is checked."""
 
     def population(self, unit_max, wall_max=5.0):
         payload = document()
@@ -667,11 +651,7 @@ class TestFeatureAdmittedRaises(unittest.TestCase):
 
 
 class ReadsTheCommittedBaseline(unittest.TestCase):
-    """Shared access to the committed `speed-baseline.json`, skipping when absent.
-
-    A control whose subject is missing has not failed, it is waiting; the
-    commit that re-adds the file gets it checked here, in under a second.
-    """
+    """Shared access to the committed `speed-baseline.json`, skipping when absent."""
 
     def _load(self):
         if not BASELINE_FILE.is_file():
@@ -735,16 +715,7 @@ class TestTheSmokeGate(ReadsTheCommittedBaseline):
 
 
 class TestTheCommittedBaseline(ReadsTheCommittedBaseline):
-    """The file in the repository, if there is one, is valid and current.
-
-    There IS one.
-
-    The cases below skip while it is absent and come back the moment it
-    returns, because that is the property worth keeping: a control that
-    cannot run because the thing it describes is missing has not failed, it
-    is waiting, and the first commit that re-adds the file gets it checked
-    against this tree on the box, in under a second.
-    """
+    """The file in the repository, if there is one, is valid and current."""
 
     def test_the_committed_baseline_validates(self):
         loaded = self._load()
@@ -777,22 +748,13 @@ class TestTheCommittedBaseline(ReadsTheCommittedBaseline):
             loaded["populations"]["renderer-workloads"]["population"])
 
     def ceilings(self, loaded):
-        """{node: max x (1 + tolerance)} per population, COMPUTED.
-
-        A ceiling computed from the document it belongs to cannot be wrong; a
-        ceiling written out beside it can, so these are never transcribed into
-        prose.
-        """
+        # Computed from the document, never transcribed: a written-out ceiling can drift.
         return {name: {node: envelope["max"] * (1 + population["tolerance"])
                        for node, envelope in population["entries"].items()}
                 for name, population in loaded["populations"].items()}
 
     def test_a_doubled_workload_is_caught_wherever_the_gate_can(self):
-        """Derive doubling detection from the current tightened record.
-
-        Greens with zero assertions exercised while `entries` is {} (the
-        blind window); it judges when main's ratchet seeds.
-        """
+        # Asserts nothing while `entries` is {} (the blind window); judges once main's ratchet seeds.
         loaded = self._load()
         for name, population in loaded["populations"].items():
             entries = population["entries"]
@@ -811,12 +773,7 @@ class TestTheCommittedBaseline(ReadsTheCommittedBaseline):
                     self.assertEqual(values, (maxima[node], doubled[node]))
 
     def test_the_smoke_ceilings_are_computed_not_transcribed(self):
-        """The wall ceilings, against the constant the gate really uses.
-
-        A literal factor here would stay green when `SMOKE_FACTOR` changes,
-        so the factor comes from `compare_counters.SMOKE_FACTOR`, and every
-        ceiling must leave headroom.
-        """
+        # The factor is read from compare_counters: a literal would stay green when SMOKE_FACTOR changes.
         loaded = self._load()
         factor = cd.SMOKE_FACTOR
         self.assertGreater(factor, 1.0,
@@ -831,11 +788,7 @@ class TestTheCommittedBaseline(ReadsTheCommittedBaseline):
                         f"over the worst wall this cell recorded")
 
     def test_no_tolerance_is_tighter_than_the_cell_has_shown(self):
-        """An envelope's tolerance must span what the cell has actually shown,
-        INCLUDING its fastest and slowest machine — here as arithmetic, not a
-        sentence somebody can re-read and agree with. Greens vacuously while
-        `entries` is {} (the blind window); it judges once main seeds.
-        """
+        # Vacuous while `entries` is {} (the blind window); judges once main seeds.
         loaded = self._load()
         for name, population in loaded["populations"].items():
             for node, envelope in population["entries"].items():
@@ -848,20 +801,14 @@ class TestTheCommittedBaseline(ReadsTheCommittedBaseline):
                         f"tighter than the {span:.1%} this cell has shown")
 
     def test_no_tolerance_is_so_loose_that_the_gate_cannot_fire(self):
-        """The other side: past 1.0 a doubled workload clears the ceiling and
-        the gate is decorative — the shape this whole change exists to remove.
-        Vacuous while `entries` is {}; the tolerance loop needs a seeded entry.
-        """
+        # Past 1.0 a doubled workload clears the ceiling and the gate cannot fire.
         loaded = self._load()
         for name, population in loaded["populations"].items():
             with self.subTest(population=name):
                 self.assertLess(population["tolerance"], 1.0)
 
     def test_the_stated_ceilings_are_not_transcribed_anywhere(self):
-        """No hard-coded ceiling figures in the prose. The suite's own entry is
-        named only while the population records entries at all: a reset empties
-        `entries` for the blind window, and main's ratchet re-seeds it.
-        """
+        # The suite's entry is checked only while entries exist: a reset empties them until main's ratchet re-seeds.
         loaded = self._load()
         ceilings = self.ceilings(loaded)
         if loaded["populations"]["unit-suite"]["entries"]:

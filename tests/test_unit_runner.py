@@ -1,4 +1,4 @@
-"""Execute the deployed schedules with offline, delayed renderer commands."""
+"""Run the deployed unit schedules against stubbed renderers."""
 import json
 import os
 import platform
@@ -58,8 +58,7 @@ def run_unit(unit, fail='', delays=None, timing='', token_name='prefixed',
         stub = root / 'stub.py'
         stub.write_text(STUB, encoding='utf-8')
         text = (ROOT / 'scripts/run-gh-widgets.sh').read_text(encoding='utf-8')
-        # gh runs as a shell function; each renderer is a stub file the
-        # runner hands to its selected interpreter.
+        # gh is a shell function; each renderer is a stub file run by the selected interpreter.
         functions = [f'fake_lookup() {{ {shlex.quote(sys.executable)} '
                      f'{shlex.quote(str(stub))} lookup "$@"; }}\n']
         text = text.replace('/usr/local/bin/gh', 'fake_lookup')
@@ -72,8 +71,7 @@ def run_unit(unit, fail='', delays=None, timing='', token_name='prefixed',
         runner.write_text(''.join(functions) + text, encoding='utf-8')
         argv = [str(runner) if arg == '/usr/local/bin/run-gh-widgets.sh' else arg
                 for arg in shlex.split(starts[0])]
-        # Both token spellings leave the ambient environment, so the case a
-        # scenario builds is the only source of either name.
+        # Strip both token names so only the scenario sets them.
         env = {name: value for name, value in os.environ.items()
                if name not in ('GH_TOKEN_FILE', 'GH_WIDGETS_GH_TOKEN_FILE')}
         if token_name == 'prefixed':
@@ -94,8 +92,7 @@ def run_unit(unit, fail='', delays=None, timing='', token_name='prefixed',
                     'GH_WIDGETS_DEBUG_TIMING': timing,
                     'GH_WIDGETS_STUB_FAIL': fail,
                     'GH_WIDGETS_STUB_DELAYS': json.dumps(delays or {})})
-        # Files avoid communicate() waiting for inherited pipes after a runner
-        # that wrongly exits before its children: observe the runner's own exit.
+        # Files, not pipes: communicate() would wait on pipes inherited by children outliving a runner that exits early.
         with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
             start = time.monotonic()
             result = subprocess.run(argv, env=env, stdout=stdout, stderr=stderr,
@@ -113,8 +110,6 @@ def run_unit(unit, fail='', delays=None, timing='', token_name='prefixed',
 @unittest.skipUnless(sys.platform.startswith('linux'),
                      'the deployed units target Linux and use bash EPOCHREALTIME')
 class UnitSchedule(unittest.TestCase):
-    """Both units preserve dependencies, overlap and failure propagation."""
-
     def test_stubbed_wall_is_longest_chain_plus_two_seconds(self):
         # Chain: 5 * 0.5 = 2.5 s; popularity: 2.5 s. Serial: 5 s > 4.5 s.
         delays = dict.fromkeys(STEPS, 0.5)
@@ -195,12 +190,9 @@ class UnitSchedule(unittest.TestCase):
                     self.assertNotIn('profile.start', files)
 
     def test_token_file_reads_prefixed_first_and_bare_on_fallback(self):
-        # ${GH_WIDGETS_GH_TOKEN_FILE-$GH_TOKEN_FILE} shares the helper's
-        # semantics: unset falls back, present-even-empty wins. Each leg's
-        # verdict flips exactly one leg of the expansion: 'both' dies on a
-        # bare-first reader, 'bare' dies on prefixed-only, and
-        # 'empty-prefixed' dies on ${VAR:-$DEFAULT}, whose empty-value
-        # fallback the helper semantics refuse.
+        # Unset falls back to the bare name, a present-but-empty prefixed name wins.
+        # 'both' fails a bare-first reader, 'bare' a prefixed-only one,
+        # 'empty-prefixed' a ${VAR:-$DEFAULT} expansion.
         scenarios = (('prefixed', True), ('bare', True), ('both', True),
                      ('empty-prefixed', False))
         for unit in UNITS:

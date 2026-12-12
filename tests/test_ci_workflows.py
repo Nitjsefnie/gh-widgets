@@ -1,5 +1,4 @@
 """Offline workflow invariants, run with ``python3 -m unittest discover``."""
-# Existing workflow/aggregate controls stay together in these test modules.
 import json
 import os
 import re
@@ -19,14 +18,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def envelope(value, samples=6):
-    """A baseline entry as an OBSERVED RANGE, not a single number.
-
-    The committed baseline records what each entry was seen over — min, max
-    and how many observations — because a single stored value plus a budget
-    wide enough to cover a 60-84% spread would need a tolerance above 1.0,
-    which is a gate that cannot fire. Tests that want a head value to land
-    exactly on the ceiling build the envelope around that value.
-    """
+    # An observed range, not one number: a single value with a budget wide enough
+    # for a 60-84% spread needs a tolerance above 1.0, a gate that cannot fire.
     return {"min": round(value * 0.8, 6), "max": value, "n": samples}
 
 
@@ -40,12 +33,8 @@ DOCUMENTED_PIN = re.compile(r"git\+https://github\.com/Nitjsefnie-OSC/"
 CONTINUE_ON_ERROR_KEY = re.compile(
     r"(?mi)^[ \t]*(?:-[ \t]+)?"
     r"(?:continue-on-error|[\"']continue-on-error[\"'])[ \t]*:")
-# A python executable stub that appends ONE JSON array per invocation, so
-# the recorded calls keep argv boundaries AND ARGUMENT BYTES: encoding is
-# delegated to the interpreter running this suite (a real JSON encoder),
-# never to shell command substitution or ad hoc escaping, which lose
-# trailing newlines and mangle backslashes. `python -c CODE "$@"` puts the
-# stub's own arguments in sys.argv[1:] unchanged, whatever they contain.
+# The stub JSON-encodes argv in Python, not via shell substitution or ad hoc
+# escaping, which lose trailing newlines and mangle backslashes.
 _ARGV_JSON_STUB = (
     "#!/bin/sh\n"
     f"exec {shlex.quote(sys.executable)} -c"
@@ -54,12 +43,6 @@ _ARGV_JSON_STUB = (
 
 
 def _argv_calls_with_recording_python(installs):
-    """Execute each run scalar under bash with a recording python stub.
-
-    Returns every recorded JSON argv vector, in order — the process
-    boundary's answer to what the steps actually invoke, with argument
-    boundaries preserved.
-    """
     calls = []
     with _ghw_temp.tempdir(prefix="ghw-fame-pin-") as tmp:
         stub = Path(tmp) / "python"
@@ -80,7 +63,6 @@ def _argv_calls_with_recording_python(installs):
 
 
 def _job_blocks(text):
-    """Map workflow job ids to their complete YAML text blocks."""
     lines = text.splitlines()
     start = lines.index("jobs:") + 1
     blocks = {}
@@ -101,7 +83,6 @@ def _job_blocks(text):
 
 
 def _trigger_block(text):
-    """Return just the workflow-level trigger mappings."""
     lines = text.splitlines()
     start = lines.index("on:")
     end = next(index for index in range(start + 1, len(lines))
@@ -110,7 +91,6 @@ def _trigger_block(text):
 
 
 def _steps_block(job_block):
-    """Keep the complete steps block, excluding only its outer blank lines."""
     lines = job_block.splitlines()
     try:
         start = lines.index("    steps:")
@@ -145,13 +125,9 @@ class TestCheckoutCredentials(unittest.TestCase):
 
 
 class TestCodeqlPins(unittest.TestCase):
-    """Every github/codeql-action step must run the same release."""
-
     def test_codeql_action_steps_share_one_ref(self):
-        # init writes a config that analyze refuses to load from a different
-        # version, so a half-bump fails every CodeQL run. Dependabot treats
-        # the two as separate dependencies; dependabot.yml groups them, and
-        # this catches a hand edit that splits them again.
+        # init writes a config that analyze refuses from a different version, so
+        # a half-bump fails every CodeQL run; dependabot.yml groups the two.
         uses = [(path.name, step, ref)
                 for path in sorted(WORKFLOWS.glob("*.yml"))
                 for step, ref in CODEQL_USE.findall(path.read_text())]
@@ -160,12 +136,9 @@ class TestCodeqlPins(unittest.TestCase):
 
 
 class TestGitFameForkPin(unittest.TestCase):
-    """A measurement's `fork` arm must be the build production pins."""
-
     def test_fork_arm_matches_the_documented_pin(self):
-        # The arm is the baseline every upstream comparison is read against.
-        # Left on an older fork build, a comparison measures a build nobody
-        # runs, and a "switch or not" answer rests on the wrong number.
+        # The arm is the baseline for every upstream comparison; an older build
+        # would measure one nobody runs.
         documented = set(DOCUMENTED_PIN.findall(
             (REPO_ROOT / "CLAUDE.md").read_text()))
         self.assertEqual(len(documented), 1, documented)
@@ -177,8 +150,6 @@ class TestGitFameForkPin(unittest.TestCase):
 
 
 class TestSecretsScanWorkflow(unittest.TestCase):
-    """Pin the secret scan's trigger, history, and aggregate wiring."""
-
     def setUp(self):
         self.secrets_path = WORKFLOWS / "secrets.yml"
         self.assertTrue(self.secrets_path.is_file(), "missing secrets.yml")
@@ -279,8 +250,6 @@ class TestSecretsScanWorkflow(unittest.TestCase):
 
 
 class TestConsolidatedCiControls(unittest.TestCase):
-    """Controls for the needs-based aggregate and path selector."""
-
     def setUp(self):
         self.workflow_path = WORKFLOWS / "tests.yml"
         self.workflow = self.workflow_path.read_text(encoding="utf-8")
@@ -433,8 +402,6 @@ class TestConsolidatedCiControls(unittest.TestCase):
 
 
 class TestGateIntegrityWorkflow(unittest.TestCase):
-    """The integrity guard runs regardless of the path selector's verdict."""
-
     def setUp(self):
         self.workflow = yaml.safe_load((WORKFLOWS / 'tests.yml').read_text())
         self.jobs = self.workflow['jobs']
@@ -502,8 +469,6 @@ class TestGateIntegrityWorkflow(unittest.TestCase):
 
 
 class TestDependabotActionGroups(unittest.TestCase):
-    """Keep action update groups scoped to their declared update type."""
-
     def test_github_actions_has_distinct_version_and_security_groups(self):
         document = yaml.safe_load(
             (REPO_ROOT / ".github" / "dependabot.yml").read_text(
@@ -522,8 +487,6 @@ class TestDependabotActionGroups(unittest.TestCase):
 
 
 class TestMeasuredCellName(unittest.TestCase):
-    """One spelling for the cell `report` gates, wherever it is named."""
-
     def test_every_site_holds_that_cell_name(self):
         def cell(path, job, action):
             workflow = yaml.safe_load((WORKFLOWS / path).read_text(encoding="utf-8"))
@@ -542,8 +505,6 @@ class TestMeasuredCellName(unittest.TestCase):
 
 
 class TestClaimWorkflowShape(unittest.TestCase):
-    """Pin the claim workflow's command filter, permissions and action input."""
-
     def setUp(self):
         self.path = WORKFLOWS / "claim.yml"
         self.text = self.path.read_text(encoding="utf-8")
@@ -576,8 +537,6 @@ class TestClaimWorkflowShape(unittest.TestCase):
 
 
 class TestScorecardWorkflow(unittest.TestCase):
-    """Pin the scheduled Scorecard workflow's fork guard and output scopes."""
-
     def setUp(self):
         path = WORKFLOWS / "scorecard.yml"
         if path.is_file():
@@ -630,8 +589,6 @@ class TestScorecardWorkflow(unittest.TestCase):
 
 
 class TestRatchetPushWorkflow(unittest.TestCase):
-    """The artifact push job stays data-only and main-scoped."""
-
     @classmethod
     def setUpClass(cls):
         cls.path = WORKFLOWS / "ratchet-push.yml"
@@ -886,13 +843,8 @@ class TestRatchetPushWorkflow(unittest.TestCase):
 
     @staticmethod
     def _speed_documents():
-        """A recorded speed document and one candidate, over one entry.
-
-        Built here rather than read from the committed baseline: the gate
-        must keep its verdict for ANY population shape it accepts, and the
-        committed record legitimately carries empty `entries` while its
-        seeds await the first post-merge measurement.
-        """
+        # Built here, not read from the committed baseline, whose `entries` are
+        # legitimately empty while its seeds await the first post-merge measurement.
         population = {"metric": "cpu_time_ratio", "tolerance": 0.45,
                       "population": "a" * 64,
                       "entries": {"counter::unit-suite": {"min": 5.0,
@@ -910,13 +862,8 @@ class TestRatchetPushWorkflow(unittest.TestCase):
 
     @staticmethod
     def _speed_validator_tree(prefix):
-        """Sibling `data` and `main` directories, as the job lays them out.
-
-        The validator reads the candidate from `$data` and fetched main from
-        `$repo/gate`; `$repo` must sit BESIDE the artifact, not inside it,
-        because the artifact preflight refuses a `$data` holding any third
-        entry.
-        """
+        # `$repo` must sit beside the artifact, not inside it: the preflight
+        # refuses a `$data` holding any third entry.
         root = Path(_ghw_temp.mkdtemp(prefix=prefix))
         data, repo = root / "data", root / "main"
         data.mkdir()
@@ -952,13 +899,8 @@ class TestRatchetPushWorkflow(unittest.TestCase):
 
     @staticmethod
     def _seed_loophole_cases(recorded, seeded):
-        """(recorded, candidate, fragment): each route around the seed shape.
-
-        Every case must refuse, naming why. The first one rewrites the
-        recorded side too — with no seeds list anywhere, the same addition
-        is refused, which is the property that keeps the allowance closed
-        for everything it does not name.
-        """
+        # The first case rewrites the recorded side too: with no seeds list
+        # anywhere the same addition is refused, which keeps the allowance closed.
         no_seeds = json.loads(json.dumps(recorded))
         no_seeds["populations"]["unit-suite"].pop("seeds")
         no_seeds_seeded = json.loads(json.dumps(no_seeds))
@@ -1013,15 +955,6 @@ class TestRatchetPushWorkflow(unittest.TestCase):
         yield mutated("no strict maximum reduction", no_change)
 
     def test_inline_speed_validator_judges_seeds_and_their_loopholes(self):
-        """A seed lands only seed-declared, seed-shaped, entries-only.
-
-        The post-merge state: main records no entries and the first
-        measurement seeds them. The validator must accept exactly the seeded
-        artifact and refuse every route around the shape — an undeclared
-        addition, a non-degenerate range, a wall addition, a changed or
-        malformed seeds list, and an artifact with neither a lowering nor a
-        seed.
-        """
         script = self._validator()
         recorded, seeded = self._speed_documents()
         # Post-merge state: fetched main records no entries yet, so the candidate's entry is an addition.
@@ -1040,7 +973,6 @@ class TestRatchetPushWorkflow(unittest.TestCase):
                                        candidate_case, 1, fragment)
 
     def test_inline_speed_validator_reads_schema_five_only(self):
-        """Post-merge main only sees schema 5; a schema-4 artifact has no route."""
         script = self._validator()
         recorded, candidate = self._speed_documents()
         recorded["schema"] = 4
@@ -1054,15 +986,8 @@ class TestRatchetPushWorkflow(unittest.TestCase):
 
 
 class TestActionFamiliesShareOneRef(unittest.TestCase):
-    """One revision per action family across the workflows, derived from them.
-
-    Dependabot bumps one dependency across every workflow in one pull
-    request, so two revisions of one family mean a hand edit moved only
-    some of its uses: lines — jobs then run mixed releases of the same
-    action. The refs are read from the workflows, never hard-coded here,
-    so a coordinated bump stays green and only the split reddens.
-    """
-
+    # Refs are read from the workflows, not hard-coded: Dependabot bumps a family
+    # everywhere at once, so a split means a hand edit.
     USES = re.compile(r"(?m)^\s*(?:-\s*)?uses:\s*([\w.-]+/[\w./-]+)@(\S+)")
 
     def test_every_action_family_shares_one_ref(self):

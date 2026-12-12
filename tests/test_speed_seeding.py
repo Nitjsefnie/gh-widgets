@@ -16,7 +16,7 @@ from tests import test_ratchet_push_delivery as delivery
 from tests import _ghw_temp
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-# The comparator and its two path-loaded modules, for the boundary check.
+# The comparator and the modules it loads by path.
 CI_SCRIPTS = ("compare_counters.py", "baseline.py", "counter.py",
               "changes_detect.py")
 
@@ -141,12 +141,6 @@ class TestSpeedSeeding(unittest.TestCase):
         self.assertEqual(json.loads(installed), seeded)
 
     def _seed_declared_removals(self, base_doc, new_doc):
-        """The STEP's seed-declared removals fragment, over two documents.
-
-        The base copy sits at $RUNNER_TEMP and the head copy at
-        $GH_WIDGETS_BASELINE, exactly where the step leaves them; the loop
-        reads the documents rather than trusting.
-        """
         _declared, _working_dir, block = self.steps.step_run(
             "The committed baseline only ratchets down")
         lines = block.splitlines(True)
@@ -175,7 +169,6 @@ class TestSpeedSeeding(unittest.TestCase):
 
     @staticmethod
     def _seeded(document, keep_entries=False):
-        """`document` as schema 5: every population's entries seed-declared."""
         document["schema"] = 5
         for population in document["populations"].values():
             population.pop("slopes", None)
@@ -186,15 +179,9 @@ class TestSpeedSeeding(unittest.TestCase):
 
     @REQUIRES_POSIX_SHELL
     def test_the_step_declares_seed_redefined_removals(self):
-        """The instrument reset's removals are declared from the documents.
-
-        The reset removes the four retired-instrument envelopes while the
-        same document declares each node's id in `seeds`; the down-only
-        ratchet refuses an undeclared deletion, so the step derives the
-        declaration: recorded in the base, seed-declared in the head, no
-        longer recorded. The derived arguments must make the real
-        comparator accept the removal.
-        """
+        # The down-only ratchet refuses undeclared deletions, so the step derives
+        # the declaration: recorded in the base, seed-declared in the head, no
+        # longer recorded.
         new_doc = self._seeded(fixtures.document())
 
         derived, root = self._seed_declared_removals(
@@ -225,14 +212,9 @@ class TestSpeedSeeding(unittest.TestCase):
 
     @REQUIRES_POSIX_SHELL
     def test_seed_declarations_are_not_derived_for_recorded_entries(self):
-        """A seed-declared entry the head still records is no removal.
-
-        Main carries every seeded entry beside the seeds that produced it.
-        Deriving a removal declaration for a recorded entry would refuse
-        the ratchet step on every later push — "declared removed but is
-        still recorded" — so the loop's second condition is load-bearing,
-        not a convenience, and is pinned here against exactly that state.
-        """
+        # Main carries every seeded entry beside its seeds; declaring one removed
+        # would make the ratchet refuse every later push ("declared removed but
+        # is still recorded").
         derived, _root = self._seed_declared_removals(
             fixtures.document(), self._seeded(fixtures.document(),
                                               keep_entries=True))

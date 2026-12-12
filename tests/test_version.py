@@ -1,12 +1,4 @@
-"""The root VERSION file and the REPO_VERSION constant that reads it.
-
-VERSION is the input to the release machinery: .github/workflows/release.yml
-tags when it changes, and the speed job in tests.yml benchmarks HEAD against
-the release it names. Both read the file with `cat`, so its SHAPE matters as much as its
-content — a stray second line or a leading `v` would produce a malformed tag.
-
-Stdlib unittest, matching the rest of this repo's suite.
-"""
+"""The root VERSION file and the REPO_VERSION constant that reads it."""
 import importlib.util
 import re
 import shutil
@@ -20,19 +12,12 @@ from tests import _ghw_temp
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VERSION_PATH = REPO_ROOT / "VERSION"
 
-# Bare semver, no leading `v`: release.yml prefixes the tag itself, so a
-# `v` here would produce `vv0.1.0`.
+# No leading `v`: release.yml prefixes the tag itself, so one here gives `vv0.1.0`.
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 
 
 def assert_no_path_ignored(test, proc, what):
-    """Fail unless check-ignore reported its successful negative outcome.
-
-    Exit 1 is the only status that means "no given path is ignored": 0
-    means something matched, and any other status means the command failed
-    and evaluated no rules at all — an error must fail the control, not
-    pass it.
-    """
+    # Exit 1 alone means "no path ignored"; 0 means a match, anything else means no rules were evaluated.
     if proc.returncode != 1:
         test.fail(
             f"{what}: expected exit 1 (no path ignored), got "
@@ -41,11 +26,7 @@ def assert_no_path_ignored(test, proc, what):
 
 
 def load_common(path=REPO_ROOT / "src/ghwidgets_common.py"):
-    """Load the shared module by explicit path.
-
-    By path, not by name, for the same reason the renderers do it: the
-    deploy renames files, so import-by-name would not survive.
-    """
+    # By path, not name: the deploy renames files, as the renderers also assume.
     spec = importlib.util.spec_from_file_location("ghwidgets_common_v", path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
@@ -55,14 +36,12 @@ def load_common(path=REPO_ROOT / "src/ghwidgets_common.py"):
 
 
 def copy_common_with_siblings(directory):
-    """Copy the shared module and its runtime siblings into one fixture."""
     for name in ("ghwidgets_common", "ghwidgets_cache", "ghwidgets_journal"):
         shutil.copyfile(REPO_ROOT / "src" / f"{name}.py", directory / f"{name}.py")
     return directory / "ghwidgets_common.py"
 
 
 def isolate_sibling_modules(test):
-    """Let the fixture load its siblings, then restore prior registrations."""
     names = ("ghwidgets_cache", "ghwidgets_journal")
     saved = {name: sys.modules[name] for name in names if name in sys.modules}
 
@@ -91,24 +70,19 @@ class VersionFileTests(unittest.TestCase):
                          "VERSION must be bare semver with no leading 'v'")
 
     def test_version_file_ends_with_a_newline(self):
-        # Harmless to $(cat), but it makes the file annoying to edit and
-        # shows up as "\ No newline at end of file" in every release diff.
+        # Shows up as "\ No newline at end of file" in every release diff.
         self.assertTrue(VERSION_PATH.read_bytes().endswith(b"\n"))
 
     def test_git_can_see_it(self):
-        # The deny-by-default .gitignore names files back one at a time. A
-        # VERSION git cannot see would let release.yml tag a version the
-        # repo never records. --no-index makes check-ignore test the working
-        # tree's rules instead of trusting the index; only then can this probe
-        # fail if .gitignore stops naming VERSION back.
+        # The deny-by-default .gitignore names files back one at a time; a VERSION git cannot see
+        # would let release.yml tag a version the repo never records.
+        # --no-index tests the working tree's rules, not the index, so the probe can fail.
         proc = subprocess.run(["git", "check-ignore", "-q", "--no-index", "VERSION"],
                               cwd=REPO_ROOT, check=False, capture_output=True)
         assert_no_path_ignored(self, proc, ".gitignore hides VERSION from git")
 
     def test_no_tracked_file_is_ignored(self):
-        # The deny-by-default .gitignore must name back every tracked file.
-        # This one closed-set claim covers every named-back path, not VERSION
-        # alone; SECURITY.md is another at-risk path named by the issue.
+        # Covers every named-back path, not VERSION alone.
         tracked = subprocess.run(["git", "ls-files", "-z"], cwd=REPO_ROOT,
                                  check=True, capture_output=True)
         proc = subprocess.run(["git", "check-ignore", "-q", "--no-index",
@@ -128,30 +102,18 @@ class RepoVersionConstantTests(unittest.TestCase):
         )
 
     def test_is_distinct_from_common_version(self):
-        """They answer different questions and must not be conflated.
-
-        COMMON_VERSION is an interface-compatibility marker between this
-        module and the renderers that load it; REPO_VERSION names a
-        release. Bumping one must never be taken to mean the other moved.
-        """
+        # COMMON_VERSION marks interface compatibility with the renderers; REPO_VERSION names a release.
         common = load_common()
         self.assertIsInstance(common.COMMON_VERSION, int)
         self.assertIsInstance(common.REPO_VERSION, str)
 
     def test_missing_file_degrades_to_unknown(self):
-        """The NORMAL case in a deploy, not an edge case.
-
-        install.sh copies the renderers to /usr/local/bin/ without the repo
-        around them, so a deployed module has no VERSION beside it.
-        Reporting "unknown" is correct there; raising would break the
-        deploy over a cosmetic field.
-        """
+        # Normal in a deploy: install.sh copies the renderers to /usr/local/bin/ with no VERSION beside them.
         with _ghw_temp.tempdir() as tmp:
             copied = copy_common_with_siblings(Path(tmp))
             isolate_sibling_modules(self)
             common = load_common(copied)
-            # Alphabetical unittest order and _load_sibling's sys.modules-first
-            # policy must not decide the verdict; exercise this copy end to end.
+            # _load_sibling prefers sys.modules: check this copy's siblings were the ones loaded.
             self.assertEqual(Path(common.ghwidgets_cache.__file__).resolve(),
                              copied.with_name("ghwidgets_cache.py").resolve())
             self.assertEqual(Path(common.ghwidgets_journal.__file__).resolve(),
@@ -164,8 +126,7 @@ class RepoVersionConstantTests(unittest.TestCase):
             isolate_sibling_modules(self)
             (Path(tmp) / "VERSION").write_text("   \n", encoding="utf-8")
             common = load_common(copied)
-            # Alphabetical unittest order and _load_sibling's sys.modules-first
-            # policy must not decide the verdict; exercise this copy end to end.
+            # _load_sibling prefers sys.modules: check this copy's siblings were the ones loaded.
             self.assertEqual(Path(common.ghwidgets_cache.__file__).resolve(),
                              copied.with_name("ghwidgets_cache.py").resolve())
             self.assertEqual(Path(common.ghwidgets_journal.__file__).resolve(),

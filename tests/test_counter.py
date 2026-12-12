@@ -22,10 +22,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
-# counter_platform loads scripts/ci/counter.py ONCE and by path, the way
-# every module here loads a sibling. Importing the predicate through it,
-# rather than reloading the module in this file, is what makes every guard
-# in the suite read the SAME module object.
+# Import via bench_platform so every guard reads the same module object.
 from scripts.bench.bench_platform import REQUIRES_BENCH, counter
 from tests import _ghw_temp
 
@@ -79,20 +76,15 @@ class TestPlatformLimits(unittest.TestCase):
             finally:
                 del sys.modules[spec.name]
         self.assertIsNone(module.resource)
-        # All three metric names the module defines must exist without
-        # `resource`, because the refusal for a missing facility happens at
-        # measurement time, not at import time. The statement instrument
-        # (issue #269) is the gated one; the calibrated ratio is retired
-        # (declared so schema 3/4 documents keep validating) and raw CPU is
-        # the fallback the harness dispatches to explicitly.
+        # The refusal for a missing facility happens at measurement, not import. The retired ratio
+        # stays declared so schema 3/4 documents keep validating.
         self.assertEqual(module.METRICS,
                          (module.CPU_METRIC, module.CALIBRATED_METRIC,
                           module.STATEMENT_METRIC))
 
     @REQUIRES_BENCH
     def test_measuring_without_resource_refuses_rather_than_guessing(self):
-        # A silent fallback would return a number measuring something else;
-        # the refusal names the platform and the reason, not a bare flag.
+        # A silent fallback would measure something else.
         with mock.patch.object(counter, "resource", None),                 mock.patch.object(counter.sys, "platform", "win32"):
             with self.assertRaises(counter.CounterError) as caught:
                 counter.measure([sys.executable, "-c", "pass"],
@@ -130,9 +122,7 @@ class TestPlatformLimits(unittest.TestCase):
         self.assertIn("metric_reason=", joined)
 
     def test_every_probe_line_is_a_key_value_pair(self):
-        # The workflow pipes these into $GITHUB_OUTPUT, which accepts
-        # key=value and nothing else, and the macOS run is where a line
-        # that is not one would have shown up.
+        # The workflow pipes these into $GITHUB_OUTPUT, which accepts only key=value.
         lines = counter._probe_lines()  # pylint: disable=protected-access
         for line in lines:
             with self.subTest(line=line):
@@ -183,13 +173,8 @@ class TestCwdIsHonoured(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_the_cli_passes_the_flag_through(self):
-        # The library is only half of it: the CLI is what the workflow
-        # calls, and a flag wired to nothing there is the same defect one
-        # layer up. It is also the same POPULATION as the library cases — the
-        # CLI can only produce output where the instrument works, because
-        # `main()` turns the refusal into exit 2 and writes no JUnit. Which
-        # is why it is guarded on the INSTRUMENT's facility rather than on
-        # its own: the limit it hits is `measure()`'s, not a shell question.
+        # The workflow calls the CLI. Guarded on the instrument's facility: main() turns a
+        # refusal into exit 2 and writes no JUnit.
         with _ghw_temp.tempdir(prefix="ghw-cwd-cli-") as td:
             root = Path(td)
             (root / "marker-only-here.txt").write_text("x", encoding="utf-8")
@@ -222,9 +207,6 @@ class TestTheRemovedInstrument(unittest.TestCase):
     """
 
     def test_syscalls_is_no_longer_a_metric(self):
-        # Three names, and `syscalls` is none of them: raw CPU seconds, the
-        # retired ratio label and the statement count are the only names a
-        # run can measure under.
         self.assertEqual(counter.METRICS,
                          (counter.CPU_METRIC, counter.CALIBRATED_METRIC,
                           counter.STATEMENT_METRIC))
@@ -242,9 +224,7 @@ class TestTheRemovedInstrument(unittest.TestCase):
                 counter.measure([sys.executable, "-c", "pass"])
 
     def test_the_cost_of_the_instrument_is_recorded_where_the_code_is(self):
-        # The next reader has to be able to see that a deterministic counter
-        # exists and what it would cost, without re-deriving 12.8x from
-        # scratch. If this fails, the finding was deleted with the code.
+        # The measured cost must stay in counter.py's docstring, so nobody re-derives it.
         doc = (counter.__doc__ or "")
         self.assertIn("12.8x", doc)
         self.assertIn("36811152307", doc)
@@ -272,25 +252,18 @@ class TestTheBenchPredicate(unittest.TestCase):
             "CI green with nothing checked")
 
     def test_the_predicate_is_false_where_it_cannot_run(self):
-        # The other direction, so the control is not satisfied on a machine
-        # where the facility is absent by declaring the facility absent.
+        # The other direction: stops the control passing merely because the facility is absent.
         with mock.patch.object(counter, "resource", None):
             self.assertFalse(counter.bench_is_runnable())
 
     def test_the_predicate_tracks_the_facility_the_instrument_needs(self):
-        # Same answer as the instrument's own guard, not a parallel one that
-        # can drift from it.
+        # Same answer as the instrument's own guard, not a parallel one.
         with mock.patch.object(counter, "resource", None):
             self.assertFalse(counter.bench_is_runnable())
 
     def test_the_shell_predicate_is_true_where_bash_works(self):
-        # Same anti-switch control for the SECOND predicate, and its GUARD was
-        # wrong the first time: it keyed on `shutil.which("bash")`, which is
-        # NOT the same question. On a Windows runner `bash` is on PATH — it is
-        # the WSL shim — and it does not work. Keying on "is bash present"
-        # therefore failed this control on exactly the machine where the
-        # predicate is doing its job. It now keys on the predicate itself,
-        # which is the question the control is about.
+        # Guard on the predicate, not shutil.which("bash"): on Windows bash is the WSL shim,
+        # present but not working.
         from scripts.ci import speed_workflow_steps  # pylint: disable=import-outside-toplevel
         if speed_workflow_steps.shell_is_posix():
             self.assertTrue(speed_workflow_steps.shell_is_posix(),
@@ -299,14 +272,10 @@ class TestTheBenchPredicate(unittest.TestCase):
                             "executes a workflow step body")
 
     def test_the_two_predicates_are_not_the_same_question(self):
-        # They answer different things and are guarded separately. Folding
-        # them together would make this branch's narrower guard mean
-        # something broader than it says.
+        # The predicates answer different questions and are guarded separately.
         from scripts.bench import bench_platform  # pylint: disable=import-outside-toplevel
         from scripts.ci import speed_workflow_steps  # pylint: disable=import-outside-toplevel
         with mock.patch.object(counter, "resource", None):
-            # No instrument, and the shell question is untouched: that is
-            # what "different question" means here.
             self.assertFalse(counter.bench_is_runnable())
             self.assertEqual(
                 bench_platform.counter.BENCH_RUNNABLE,
@@ -321,11 +290,8 @@ class TestTheBenchPredicate(unittest.TestCase):
 
 class TestMetricChoice(unittest.TestCase):
     def test_the_jobs_export_is_honoured_verbatim(self):
-        # The workflow pins GH_WIDGETS_GH_COUNTER_METRIC explicitly in both
-        # measurement steps rather than relying on a fallback, so the
-        # instrument a population is judged by is visible in the workflow
-        # rather than buried here. The pin is the statement count now, and
-        # the harness dispatches on it to measure_statement.
+        # The workflow pins the metric in both measurement steps, so the instrument is visible
+        # there rather than a fallback.
         with mock.patch.dict(os.environ, {counter.METRIC_ENV:
                                           counter.STATEMENT_METRIC}):
             self.assertEqual(counter.choose_metric(),
@@ -339,17 +305,13 @@ class TestMetricChoice(unittest.TestCase):
         self.assertIn("cpu_time", str(caught.exception))
 
     def test_the_only_instrument_is_cpu_time(self):
-        # Ambient-proof: the workflow's unit step pins cpu_time_ratio into
-        # this suite's environment, so a default assertion that read the
-        # ambient pin would fail in the one process that runs under it.
+        # Ambient-proof: the workflow's unit step pins cpu_time_ratio into this environment.
         with mock.patch.dict(os.environ):
             os.environ.pop(counter.METRIC_ENV, None)
             self.assertEqual(counter.choose_metric(), counter.CPU_METRIC)
 
     def test_it_needs_no_probe_to_get_there(self):
-        # There is nothing to choose, so nothing is probed: an instrument
-        # this file cannot use is not a reason to spend a process on every
-        # call site.
+        # Nothing to choose, so nothing is probed.
         with mock.patch.object(counter, "_probe_lines") as probe:
             with mock.patch.dict(os.environ):
                 os.environ.pop(counter.METRIC_ENV, None)
@@ -364,14 +326,11 @@ class TestProbe(unittest.TestCase):
             lines = counter._probe_lines()  # pylint: disable=protected-access
         joined = "\n".join(lines)
         self.assertIn(f"metric={counter.STATEMENT_METRIC}", joined)
-        # There is nothing to choose, so the step's job is the RECORD of why:
-        # the two kernel settings that decide whether a deterministic counter
-        # is possible at all.
+        # The step records why: the kernel settings that decide whether a deterministic counter is possible.
         self.assertIn("perf_event_paranoid=4", joined)
         self.assertIn("ptrace_scope=4", joined)
         self.assertIn("metric_reason=", joined)
-        # The reason names what was dropped, so the record is a record and
-        # not a bare restatement of the metric.
+        # The reason names the dropped instrument.
         self.assertIn("12.8x", joined)
 
 
@@ -389,8 +348,7 @@ class TestMeasure(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_the_instrument_travels_with_the_number(self):
-        # A caller that can record a value without recording what measured
-        # it can write a baseline that looks comparable and is not.
+        # A value recorded without its instrument gives a baseline that looks comparable and is not.
         value, metric = counter.measure(
             [sys.executable, "-c", "pass"],
             metric=counter.CPU_METRIC)[:2]
@@ -408,8 +366,7 @@ class TestMeasure(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_pyhashseed_is_pinned_in_the_child(self):
-        # One source of counter drift removed. It does NOT make wall time
-        # deterministic, and nothing below claims that it does.
+        # Removes one source of drift; wall time stays non-deterministic.
         self.assertEqual(counter.child_environment()["PYTHONHASHSEED"], "0")
 
     @REQUIRES_BENCH
@@ -442,7 +399,6 @@ class TestStatementInstrument(unittest.TestCase):
 
     @REQUIRES_STATEMENT
     def test_the_count_is_deterministic_for_identical_code(self):
-        # Same program and lines, three runs, one count.
         workload = [sys.executable, "-c",
                     "for _ in range(4096):\n    total = sum(range(64))\n"
                     "print(total)"]
@@ -460,7 +416,7 @@ class TestStatementInstrument(unittest.TestCase):
 
     @REQUIRES_STATEMENT
     def test_the_module_dispatch_runs_the_target_module(self):
-        # Production shape for the unit suite (-m unittest discover).
+        # Production shape: the unit suite (-m unittest discover).
         measured = self.run_statement(["-m", "timeit", "-n", "1", "-r", "1", "pass"])
         self.assertEqual(measured.returncode, 0, measured.stderr)
         self.assertIn("1 loop", measured.stdout)
@@ -468,7 +424,7 @@ class TestStatementInstrument(unittest.TestCase):
 
     @REQUIRES_STATEMENT
     def test_the_script_dispatch_runs_the_target_script(self):
-        # Production shape for the renderers.
+        # Production shape: the renderers.
         with _ghw_temp.tempdir(prefix="ghw-statement-") as td:
             script = Path(td) / "subject.py"
             script.write_text("import sys\nprint('script ran', sys.argv[1:])\n",
@@ -479,7 +435,7 @@ class TestStatementInstrument(unittest.TestCase):
 
     @REQUIRES_STATEMENT
     def test_the_bootstrap_strips_its_leading_separator(self):
-        # One leading `--` (the parent's own separator) is stripped.
+        # The parent's own leading `--` separator is stripped.
         with _ghw_temp.tempdir() as td:
             count_path = Path(td) / "count.json"
             env = counter.child_environment()
@@ -568,8 +524,7 @@ class TestStatementInstrument(unittest.TestCase):
     @REQUIRES_BENCH
     @REQUIRES_STATEMENT
     def test_the_statement_path_never_reads_the_cpu_facility(self):
-        # The count is taken in the child; the parent needs no RUSAGE read. One
-        # fixture separates the instruments: measure() refuses, the statement measures.
+        # The count is taken in the child; the parent needs no RUSAGE read.
         with mock.patch.object(counter, "resource", None):
             with self.assertRaises(counter.CounterError) as refused:
                 counter.measure([sys.executable, "-c", "pass"],
@@ -589,7 +544,6 @@ class TestStatementInstrument(unittest.TestCase):
         self.assertIn("3.12", str(raised.exception))
 
     def test_the_measured_figures_are_recorded_where_the_code_is(self):
-        # The instrument's own measured cost, so it need not be re-derived.
         doc = (counter.__doc__ or "")
         self.assertIn("99,222,446", doc)
         self.assertIn("0.0015%", doc)
@@ -599,7 +553,7 @@ class TestStatementInstrument(unittest.TestCase):
 
     @REQUIRES_STATEMENT
     def test_a_hard_child_exit_writes_no_count_and_refuses(self):
-        # os._exit skips atexit: the missing-file refusal, end to end.
+        # os._exit skips atexit.
         with self.assertRaises(counter.CounterError) as raised:
             counter.measure_statement(
                 [sys.executable, "-c", "import os; os._exit(0)"])
@@ -626,13 +580,12 @@ class TestWriteJunit(unittest.TestCase):
         self.assertEqual(case.get("classname"), "counter")
         self.assertEqual(case.get("name"), "unit-suite")
         self.assertEqual(number(case, "time"), 1234.5)
-        # The wall seconds are carried separately, for the smoke gate alone.
+        # Wall seconds are carried separately, for the smoke gate alone.
         self.assertEqual(number(case, "gh-wall"), 0.5)
         self.assertIsNone(case.find("failure"))
 
     def test_a_failing_command_is_a_junit_failure(self):
-        # Which is what drops it out of the comparator's intersection: a
-        # counter measured over a run that failed is not comparable.
+        # A failure drops it from the comparator's intersection: a counter over a failed run is not comparable.
         with _ghw_temp.tempdir(prefix="ghw-counter-junit-") as td:
             path = Path(td) / "r.xml"
             counter.write_junit(path, "counter::unit-suite",
@@ -671,8 +624,7 @@ class TestCli(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         keys = [line.split("=", 1)[0] for line in result.stdout.splitlines()
                 if "=" in line]
-        # $GITHUB_OUTPUT takes key=value and nothing else, so this is a
-        # contract with the workflow, not a human-facing print.
+        # $GITHUB_OUTPUT takes only key=value: a contract with the workflow.
         self.assertIn("metric", keys)
         self.assertIn("metric_reason", keys)
         self.assertIn("ptrace_scope", keys)
@@ -681,10 +633,7 @@ class TestCli(unittest.TestCase):
     def test_a_measured_command_exits_with_the_childs_code(self):
         with _ghw_temp.tempdir(prefix="ghw-counter-cli-") as td:
             report = Path(td) / "r.xml"
-            # Ambient-proof: under the workflow's unit step the ambient pin
-            # is cpu_time_ratio, which the raw CLI refuses (a raw number
-            # must not carry the ratio label); this case is about the exit
-            # code, so it runs under no pin at all.
+            # Ambient-proof: the unit step's ambient pin is cpu_time_ratio, which the raw CLI refuses.
             env = {k: v for k, v in os.environ.items()
                    if k != counter.METRIC_ENV}
             result = subprocess.run(
@@ -709,15 +658,12 @@ class TestCli(unittest.TestCase):
 
 class TestShippedFiles(unittest.TestCase):
     def test_counter_is_a_file_and_not_a_package(self):
-        # scripts/ci holds standalone CI entry points. An __init__.py there
-        # would make it an importable library that nothing installs, and the
-        # by-path load every caller uses would then be quietly redundant.
+        # scripts/ci holds standalone entry points loaded by path; an __init__.py would make it a library nothing installs.
         self.assertTrue((REPO_ROOT / "scripts" / "ci" / "counter.py").is_file())
         self.assertFalse((REPO_ROOT / "scripts" / "ci" / "__init__.py").exists())
 
     def test_the_new_files_are_named_back_by_the_ignore_file(self):
-        # .gitignore here is deny-by-default: an unlisted file is invisible
-        # to git, and `git status` will not tell you it is missing.
+        # .gitignore is deny-by-default: an unlisted file is invisible to git.
         for relative in ("scripts/ci/counter.py", "tests/test_counter.py",
                          "gate/speed-baseline.json"):
             with self.subTest(path=relative):

@@ -74,27 +74,22 @@ class QueryError(AggregationError):
 
 @dataclass(frozen=True)
 class Result:
-    """One gate's terminal summary row."""
-
     verdict: str
     detail: str
 
 
 @dataclass(frozen=True)
 class SupersessionProof:
-    """A newer run and whether attribution relied on the fork fallback."""
-
     run: dict[str, Any]
     degraded: bool
 
 
 def allowed_results(name: str) -> frozenset[str]:
-    """The changes selector must succeed; gates may be skipped by design."""
+    # Gates may be skipped by design; the changes selector may not.
     return frozenset({"success"}) if name in STRICT else ALLOWED
 
 
 def classify_needs(needs: dict[str, Any]) -> tuple[list[str], list[str]]:
-    """Separate hard need failures from cancellations requiring evidence."""
     if not isinstance(needs, dict):
         raise AggregationError("GH_WIDGETS_NEEDS_JSON must be an object")
     hard = []
@@ -115,7 +110,6 @@ def _workflow_of(run: dict[str, Any]) -> Any:
 
 
 def _started_key(run: dict[str, Any]) -> tuple[datetime, int] | None:
-    """Use a valid start/create time, with run id breaking equal-time ties."""
     text = run.get("run_started_at") or run.get("created_at")
     if not isinstance(text, str) or not text:
         return None
@@ -129,7 +123,6 @@ def _started_key(run: dict[str, Any]) -> tuple[datetime, int] | None:
 
 
 def _created_key(run: dict[str, Any]) -> tuple[datetime, int] | None:
-    """Order one run by its creation time, with numeric id breaking ties."""
     text = run.get("created_at")
     if not isinstance(text, str) or not text:
         return None
@@ -151,7 +144,6 @@ def _run_id(run: dict[str, Any]) -> int:
 
 
 def _pull_request_numbers(run: dict[str, Any]) -> set[int] | None:
-    """Read the run API's PR associations, or return None when omitted."""
     associations = run.get("pull_requests", [])
     if not isinstance(associations, list):
         raise QueryError("workflow run pull_requests is not a list")
@@ -169,7 +161,6 @@ def _pull_request_numbers(run: dict[str, Any]) -> set[int] | None:
 
 
 def _attributable(run: dict[str, Any], pr_number: int) -> bool:
-    """Port the former aggregate's association-number membership check."""
     numbers = _pull_request_numbers(run)
     if numbers is None:
         return True
@@ -178,7 +169,6 @@ def _attributable(run: dict[str, Any], pr_number: int) -> bool:
 
 
 def _head_repository_identity(run: dict[str, Any]) -> tuple[str, int | str] | None:
-    """Return a stable identity for the run's source repository when present."""
     repository = run.get("head_repository")
     if not isinstance(repository, dict):
         return None
@@ -195,7 +185,6 @@ def _head_repository_identity(run: dict[str, Any]) -> tuple[str, int | str] | No
 def _same_pr_domain(run: dict[str, Any], *, workflow: str, branch: str,
                     repository: tuple[str, int | str],
                     pr_numbers: set[int] | None) -> tuple[bool, bool]:
-    """Check whether a candidate shares the current PR's concurrency key."""
     if (run.get("event") != "pull_request"
             or _workflow_of(run) != workflow
             or _head_repository_identity(run) != repository):
@@ -208,7 +197,6 @@ def _same_pr_domain(run: dict[str, Any], *, workflow: str, branch: str,
 
 def superseding_run(mine: dict[str, Any], runs: list[dict[str, Any]],
                     branch: str) -> SupersessionProof | None:
-    """Find a newer run that shares this PR's actual concurrency domain."""
     event = mine.get("event")
     if not isinstance(event, str) or not event:
         raise QueryError("current run has no event identity")
@@ -445,7 +433,6 @@ def require_scan(repository: str, head_sha: str, wait_bound: int,
                  transport: cd.Transport, *, workflow: str, job: str,
                  label: str, clock: Callable[[], float] | None = None,
                  sleep: Callable[[float], None] | None = None) -> Result:
-    """Wait for the newest scan run on one head SHA and judge its job."""
     if not isinstance(wait_bound, int) or isinstance(wait_bound, bool) \
             or wait_bound <= 0:
         return Result(
@@ -493,7 +480,6 @@ def require_secret_scan(repository: str, head_sha: str, wait_bound: int,
                         transport: cd.Transport, *,
                         clock: Callable[[], float] | None = None,
                         sleep: Callable[[float], None] | None = None) -> Result:
-    """Wait for the newest secrets run on one head SHA and judge its job."""
     return require_scan(
         repository, head_sha, wait_bound, transport,
         workflow=SECRETS_WORKFLOW, job=SECRETS_JOB,
@@ -504,7 +490,6 @@ def require_size_scan(repository: str, head_sha: str, wait_bound: int,
                       transport: cd.Transport, *,
                       clock: Callable[[], float] | None = None,
                       sleep: Callable[[float], None] | None = None) -> Result:
-    """Wait for the newest size-baseline run on one head SHA and judge it."""
     return require_scan(
         repository, head_sha, wait_bound, transport,
         workflow=SIZE_WORKFLOW, job=SIZE_JOB,
@@ -543,13 +528,8 @@ def _exhausted_row(label: str) -> Result:
 
 def _cross_workflow_rows(environment: dict[str, str],
                          transport: cd.Transport) -> dict[str, Result]:
-    """Run both scans against ONE shared wall-clock deadline.
-
-    The budget is read once and the deadline is fixed once; each scan
-    receives only what remains of it, so the aggregate always finishes
-    within one bound and can print its verdict summary. A scan whose
-    budget is spent fails closed without querying anything.
-    """
+    # One shared deadline: each scan gets what remains, so the aggregate still
+    # finishes within one bound and prints its summary. A spent budget fails closed.
     raw_bound = environment.get(
         SCAN_WAIT_BOUND_ENV, str(DEFAULT_SCAN_WAIT_BOUND_S))
     if not raw_bound.isascii() or not raw_bound.isdigit():
@@ -600,7 +580,6 @@ def _prove_superseded(transport: cd.Transport, repository: str, run_id: str,
 
 def decide(needs: dict[str, Any], applicability: dict[str, str], *,
            superseded_by: SupersessionProof | None = None) -> dict[str, Result]:
-    """Classify needs and cross-check their terminal state against paths."""
     if not isinstance(needs, dict):
         raise AggregationError("GH_WIDGETS_NEEDS_JSON must be an object")
     missing = EXPECTED_NEEDS - set(needs)
@@ -632,7 +611,6 @@ def decide(needs: dict[str, Any], applicability: dict[str, str], *,
 def evaluate(needs: dict[str, Any], applicability: dict[str, str], *,
              repository: str, run_id: str, branch: str,
              transport: cd.Transport) -> dict[str, Result]:
-    """Prove any cancelled gates superseded, then return the gate rows."""
     _, cancelled = classify_needs(needs)
     if needs.get("changes", {}).get("result") != "success":
         return decide(needs, applicability)
@@ -656,7 +634,6 @@ def exit_code(results: dict[str, Result]) -> int:
 
 
 def _needs_exit_code(results: dict[str, Result]) -> int:
-    """Evaluate the existing needs rows before adding the external scan row."""
     if set(results) != set(GATE_JOBS):
         raise AggregationError("needs-based aggregate results are incomplete")
     if any(row.verdict not in GREEN | {FAILED} for row in results.values()):

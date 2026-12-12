@@ -1,14 +1,4 @@
-"""The tests.yml speed job's shape, asserted as text rather than executed.
-
-    python3 -m unittest discover -v
-
-These read the workflow and check its DECLARATIONS: the block text of a
-step, the events a step is gated to, the inventory it hard-codes. None of
-them runs anything, so none of them is POSIX-only, and none can fail for a
-reason other than the thing it names. The controls that execute a step live
-in `test_speed_workflow.py`; `test_speed_ratchet.py` holds the ones that
-drive the ratchet.
-"""
+"""The tests.yml speed job's shape, asserted as text rather than executed."""
 import contextlib
 import io
 import json
@@ -23,7 +13,6 @@ from tests import _ghw_temp
 
 class TestTheWorkflowText(unittest.TestCase):
     def _run_block(self, step_name):
-        """One named step's `run:` body, as the file spells it."""
         lines = StepRunner.job_lines()
         start = lines.index(f"      - name: {step_name}")
         run_line = next(index for index in range(start + 1, len(lines))
@@ -39,7 +28,6 @@ class TestTheWorkflowText(unittest.TestCase):
         return "\n".join(body) + "\n"
 
     def _step_text(self, step_name):
-        """One named step's YAML, from its name to the next step."""
         text = StepRunner.job_text()
         start = text.index(f"      - name: {step_name}")
         return text[start:text.index("\n      - ", start + 10)]
@@ -52,8 +40,7 @@ class TestTheWorkflowText(unittest.TestCase):
         self.assertIn("--repo-root .", block)
         self.assertIn('if [ "$round" -eq "$GH_WIDGETS_ROUNDS" ]; then', block)
         self.assertIn("selfcheck=(--selfcheck)", block)
-        # Head only: there is no base checkout. A --side loop would
-        # measure nothing, because there is nothing to measure it against.
+        # Head only: there is no base checkout to measure against.
         self.assertIn("--side head", block)
         self.assertNotIn("--side base", block)
 
@@ -68,14 +55,8 @@ class TestTheWorkflowText(unittest.TestCase):
         self.assertIn("id: probe", text)
 
     def test_the_ratchet_step_declares_seed_redefined_removals(self):
-        """The instrument reset's removals must stay declared by the step.
-
-        The reset removes the four retired-instrument envelopes while the
-        same document declares each node's id in `seeds`; without the
-        derivation the ratchet refuses the reset commit, and once main
-        records the seeded entries the loop stays silent again. Both
-        conditions live in the step text alone.
-        """
+        # Without this derivation the ratchet refuses the instrument-reset
+        # commit, whose removals are seed-declared.
         block = self._run_block("The committed baseline only ratchets down")
         self.assertIn("# SEED-DECLARED REMOVALS", block)
         self.assertIn(
@@ -83,9 +64,8 @@ class TestTheWorkflowText(unittest.TestCase):
             block)
         self.assertIn('--ratchet-allow-removal "$population:entries:$node"',
                       block)
-        # The declaration reads both documents, and the comparator still
-        # refuses a declared removal that is still recorded — the loop may
-        # only name entries the head document no longer records.
+        # The comparator refuses a declared removal that is still recorded, so
+        # the loop may only name entries the head no longer records.
         self.assertIn('if node in new["populations"][name]["entries"]:', block)
         listing_start = block.index("listing=")
         seeds_start = block.index("# SEED-DECLARED REMOVALS")
@@ -94,8 +74,7 @@ class TestTheWorkflowText(unittest.TestCase):
                            "loop's window wrote; it must run after it")
 
     def test_no_workflow_still_looks_up_a_release_for_the_speed_gate(self):
-        # The comparison point is committed data, so a tag lookup here
-        # would be an argument for a method this gate does not use.
+        # The comparison point is committed data, so no tag lookup belongs here.
         text = StepRunner.job_text()
         self.assertNotIn("releases/latest", text)
         self.assertNotIn("--base-label \"$BASE_TAG\"", text)
@@ -103,8 +82,7 @@ class TestTheWorkflowText(unittest.TestCase):
         result = cd.compare({"m::a": 10}, {"m::a": 12})
         result.update(metric="cpu_time_ratio", slopes={"m::a": 2})
         report = cd.render(result, 0.30, "baseline")
-        # The retired ratio's note is a legacy one-liner now; the net line
-        # survives because schema 3/4 documents still fold that way.
+        # The net line survives because schema 3/4 documents still fold that way.
         self.assertIn("retired by #269; recorded here so schema 3/4 "
                       "documents keep rendering", report)
         self.assertIn("Compared value: **net of the calibration slope**", report)
@@ -120,12 +98,7 @@ class TestTheWorkflowText(unittest.TestCase):
 
 
 class TestTheComparatorBlindWindow(unittest.TestCase):
-    """Schema-5 read through the comparator with a seeds-declared window.
-
-    Hosted here because tests/test_compare_counters.py sits at its recorded
-    size ceiling; the control drives the same comparator entry point and
-    reuses its fixtures.
-    """
+    """Schema-5 comparator window, hosted here: test_compare_counters.py is full."""
 
     UNIT_NODE = "counter::unit-suite"
 
@@ -137,10 +110,6 @@ class TestTheComparatorBlindWindow(unittest.TestCase):
         self.summary_path = self.tmp_path / "summary.md"
 
     def test_a_schema_five_blind_window_passes_with_the_seed_note(self):
-        # The committed shape right after the instrument reset: `entries` is
-        # empty and the population's seeds declare what awaits its first
-        # measurement. The compare passes and reports the seed note, and the
-        # metric note names the statement instrument and its blind spot.
         report_path = write_junit(self.tmp_path / "a.xml",
                                   {self.UNIT_NODE: 99_000_000})
         payload = document()

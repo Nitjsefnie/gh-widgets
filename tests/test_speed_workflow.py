@@ -1,19 +1,4 @@
-"""Invariants over the tests.yml speed job, driven by its own step scripts.
-
-    python3 -m unittest discover -v
-
-Not assertions about the workflow's TEXT: each control runs a step's `run:`
-body the way the job runs it — merged environment, `working-directory` as cwd
-— against a synthetic tree whose only repository is at `head/`.
-
-That distinction is not pedantry: a path resolved against the wrong root is a
-defect a text assertion cannot fail on — unit-suite discovery run one level
-above the checkout, a ratchet step that cannot execute for the same reason, a
-repository-relative `--baseline` that a workspace-rooted step resolves against
-the workspace and leaves unread while the run reports success. Each control
-EXECUTES its step.
-"""
-# Executed-step controls and guard tripwires cohere here; precedent: test_release_workflow.py.
+"""Runs each tests.yml speed-job step's `run:` body, since text assertions cannot fail on a wrong-root path."""
 import contextlib
 import importlib.util
 import json
@@ -37,16 +22,8 @@ STEP_EXEC_SENTINEL = "GHW_SPEED_UNIT_STEP_EXEC_ACTIVE"
 
 
 def _arm_step_exec_env(env):
-    """Arm the measured suite environment and refuse recursive step-exec.
-
-    A fixture that copied the full repository into ``head/`` would run its inner
-    ``unittest discover`` over the real suite, including this module's step-exec
-    test, which builds another checkout and recursively launches the suite. This
-    guard keeps re-entry loud if the fixture ever becomes a full copy. It is
-    separate from ``REQUIRES_BENCH``: that decorator is a platform guard for the
-    CPU measurement facility, while this prevents recursive test execution. The
-    refusal unit tripwire below checks the re-entry predicate directly.
-    """
+    # A full copy of the repository in head/ would make the inner discover re-run
+    # the step-exec tests recursively; fail loudly instead.
     if STEP_EXEC_SENTINEL in os.environ:
         raise AssertionError(
             "step-exec cascade guard tripped: "
@@ -56,24 +33,13 @@ def _arm_step_exec_env(env):
 
 
 def envelope(value, samples=6):
-    """A baseline entry as an OBSERVED RANGE, not a single number.
-
-    The committed baseline records what each entry was seen over — min, max
-    and how many observations — because a single stored value plus a budget
-    wide enough to cover a 33-49% spread would need a tolerance above 1.0,
-    which is a gate that cannot fire. Tests that want a head value to land
-    exactly on the ceiling build the envelope around that value.
-    """
+    # An observed range: a single stored value covering a 33-49% spread would need a
+    # tolerance above 1.0, a gate that cannot fire.
     return {"min": round(value * 0.8, 6), "max": value, "n": samples}
 
 
 class TestSpeedWorkflowRendererGate(unittest.TestCase):
-    """The workflow's own shell decides things, so every case runs a step.
-
-    Synthetic and offline throughout: no checkout, no fixture build, no
-    network, and the instrument comes from `metric=` rather than from
-    whatever kernel the test lands on.
-    """
+    """Synthetic and offline: the instrument comes from `metric=`, not the test kernel."""
 
     # pylint: disable=too-many-public-methods
     steps = StepRunner()
@@ -81,9 +47,7 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
     workflow = WORKFLOWS / "tests.yml"
 
     UNIT_NODE = "counter::unit-suite"
-    # The two populations the workflow compares, and the instrument each is
-    # held to. These names are the baseline's keys, so they are spelled the
-    # same in the tests.yml speed job, here and in the document itself.
+    # These names are the baseline's keys and must match the tests.yml speed job.
     UNIT_POPULATION = "unit-suite"
     RENDERER_POPULATION = "renderer-workloads"
     UNIT_METRIC = "cpu_time"
@@ -91,9 +55,7 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
     WORKLOADS = (("bench.render", 1000.0, 2.0),
                  ("bench.render-impact", 200.0, 1.0),
                  ("bench.render-responsiveness", 50.0, 0.5))
-    # Deterministic stand-in for the collected unit-test population. The
-    # digest is over the SET, so the fixture's exact membership does not
-    # matter — only that it does not change under the test's feet.
+    # The digest is over the set, so only a stable membership matters.
     POPULATION = ["test_alpha.TestOne.test_a", "test_beta.TestTwo.test_b"]
 
     @staticmethod
@@ -139,7 +101,6 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
                                     xml_declaration=True)
 
     def _install_counter(self, head):
-        """The real counter, loaded by path, exactly as the workflow calls it."""
         path = head / "scripts" / "ci" / "counter.py"
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO_ROOT / "scripts" / "ci" / "counter.py", path)
@@ -156,7 +117,6 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
                     omit_renderer=None, metric=RENDERER_METRIC, wall=None,
                     baseline=True, population=True, tolerance=0.25,
                     unit_metric=UNIT_METRIC):
-        """The tree the speed job's Compare step expects, entirely synthetic."""
         head = root / "head"
         (head / "gate").mkdir(parents=True, exist_ok=True)
         for relative in ("scripts/ci/compare_counters.py",
@@ -180,12 +140,8 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
     def _write_reports(self, reports, unit_counter, workload_counter,
                        omit_renderer, metric, wall, unit_metric=UNIT_METRIC):
-        """Two rounds of both report families, as the speed job produces them.
-
-        `omit_renderer` drops one workload from the renderer reports, which is
-        the shape the renderer gate must catch: a gate that keeps measuring one
-        fewer shipped renderer and still reports a pass.
-        """
+        # omit_renderer drops one workload: the gate must catch one fewer shipped
+        # renderer being measured.
         counts = workload_counter or {}
         cases = [(name, counts.get(name, value))
                  for name, value, _ in self.WORKLOADS
@@ -194,9 +150,7 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
                          if name != omit_renderer}
         unit_wall = walls.get("unit-suite", 5.0)
         for round_number in (1, 2):
-            # Two populations, two instruments: the whole point of the
-            # per-population schema, and the reason a document-wide `metric`
-            # could not have worked.
+            # A document-wide `metric` could not serve two instruments.
             self._write_report(reports / f"unit-{round_number}.xml", "counter",
                                [("unit-suite", unit_counter)], unit_metric,
                                {"unit-suite": unit_wall})
@@ -204,13 +158,8 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
                                "e2e", cases, metric, walls)
 
     def _write_workload_population(self, root):
-        """`reports/renderer-population.txt`, from the INSTALLED harness.
-
-        The workflow writes this from `--list-workloads`, so a test that
-        wrote the three names itself would be checking the fixture rather
-        than the harness — and a workload retired from WORKLOADS would leave
-        a stale id in a file the comparator then refuses.
-        """
+        # From the installed harness, as the workflow does: hand-written names would
+        # leave a stale id after a workload is retired, and the comparator refuses it.
         harness = root / "head" / "scripts" / "bench" / "e2e_bench.py"
         listing = subprocess.run([sys.executable, str(harness),
                                   "--list-workloads"],
@@ -220,7 +169,6 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
         target.write_text(listing.stdout, encoding="utf-8")
 
     def _ratchet_commit(self, checkout, message, push=False):
-        """Commit inside a checkout built by `_ratchet_checkout`."""
         git = ["git", "-C", str(checkout)]
         for args in (["config", "user.email", "bench@example.invalid"],
                      ["config", "user.name", "bench"]):
@@ -237,7 +185,6 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
         return git
 
     def _rederive_renderer_population(self, root):
-        """Re-derive the renderer population digest from the edited harness."""
         counter = self._install_counter(root / "head")
         listing = subprocess.run(
             [sys.executable, str(root / "head" / "scripts" / "bench" /
@@ -260,7 +207,6 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
                         wall=None, population=True,
                         unit_metric=UNIT_METRIC, unit_tolerance=0.25,
                         unit_wall=None):
-        """The committed document, with one sub-document per population."""
         counter = self._install_counter(root / "head")
         digest = counter.population_digest(self.POPULATION)
         workloads = {f"e2e::{name}": envelope(value)
@@ -284,9 +230,8 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
                 self.RENDERER_POPULATION: {
                     "metric": metric,
                     "tolerance": tolerance,
-                    # The renderer population's digest is over the workload
-                    # node ids, which the closed-set check already guards;
-                    # this copy is for uniformity and for the record.
+                    # Digest over the workload node ids, which the closed-set
+                    # check already guards.
                     "population": counter.population_digest(
                         [f"e2e::{name}" for name, _, _ in self.WORKLOADS]),
                     "entries": workloads,
@@ -296,20 +241,15 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
                 },
             },
         }
-        # Inside the checkout, which is where the job's convention puts every
-        # repository file.
+        # Inside the checkout, where the job puts repository files.
         (root / "head" / "gate/speed-baseline.json").write_text(
             json.dumps(document, indent=2), encoding="utf-8")
         return document
 
     def _execute_compare(self, root, allowed_removals="", env_extra=None,
                          block=None):
-        """The Compare step, run the way the job runs it.
-
-        Merged job+step env, and `working-directory` applied as the cwd — so a
-        repository-relative path resolves INSIDE the checkout, and a regression
-        that moves a path out of it fails here instead of on a dispatch.
-        """
+        # Merged job+step env and working-directory as cwd, so a path that leaves the
+        # checkout fails here rather than on a dispatch.
         declared, working_dir, step_block = self.steps.step_run("Compare")
         env = self.steps.env_for(
             declared, root,
@@ -321,7 +261,6 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
                            if summary.is_file() else "")
 
     def _temp_root(self, prefix):
-        """A directory that outlives this test but not the next one."""
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
         return Path(stack.enter_context(
@@ -333,21 +272,16 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
         return root
 
     def _execute_probe(self, root):
-        """The REAL probe step, run the way the job runs it."""
         declared, working_dir, block = self.steps.step_run(
             "Probe the counter instrument")
         completed = self.steps.bash(block, root, working_dir,
                                     self.steps.env_for(declared, root))
         return completed, (root / "output.txt").read_text(encoding="utf-8")
 
-    # -- the probe -----------------------------------------------------------
-
     @REQUIRES_BENCH
     def test_probe_records_the_instrument_and_the_kernel_settings(self):
-        # There is one instrument, so the step chooses nothing. What it
-        # exists for is the RECORD of why, and a reader has to be able to
-        # see which instrument the gate counts and that the CPU-side
-        # deterministic alternatives were measured rather than assumed away.
+        # One instrument, so the step chooses nothing; it records which instrument
+        # the gate counts and that the CPU-side alternatives were measured.
         root = self._run_with_tree("ghw-speed-probe-")
         completed, output = self._execute_probe(root)
 
@@ -359,8 +293,7 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
         self.assertIn("ptrace_scope=", output)
 
     def test_both_measurement_steps_pin_the_instrument(self):
-        # Pinned rather than inherited: the instrument a population is judged
-        # by should be visible in the workflow for both populations.
+        # Pinned, not inherited, so the workflow shows each population's instrument.
         self.assertEqual(
             self.steps.step_run("Measure the unit suite")[0]
             ["GH_WIDGETS_GH_COUNTER_METRIC"], "statement_count")
@@ -381,17 +314,10 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
         self.assertIn(old, source)
         harness.write_text(source.replace(old, new), encoding="utf-8")
 
-    # -- refusals ------------------------------------------------------------
-
     @REQUIRES_BENCH
     def test_a_population_measured_under_another_instrument_refuses(self):
-        # The instrument is one now, so this cannot happen by accident today.
-        # It is here for the next instrument, and it is why every baseline
-        # entry carries its metric name rather than leaving it to a reader's
-        # memory: a count measured under one instrument and compared against
-        # a baseline recorded under another is a category error that reads
-        # as a spectacular speedup or a catastrophic regression, and neither
-        # reading would be true.
+        # Guards the next instrument: a count under one instrument compared with a
+        # baseline under another reads as a speedup or regression and is neither.
         root = self._run_with_tree("ghw-speed-metric-mismatch-")
         for round_number in (1, 2):
             self._write_report(
@@ -426,19 +352,16 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
         self.assertEqual(completed.returncode, 0,
                          completed.stdout + completed.stderr)
-        # A green gate with an empty summary is the defect this path exists
-        # to avoid, so the measured counters have to be in it, pasteable.
+        # A green gate with an empty summary is the defect; the measured counters
+        # must be in it.
         self.assertIn("No baseline to compare against", summary)
         self.assertIn(self.UNIT_NODE, summary)
         self.assertIn("cpu_time", summary)
 
-    # -- verdicts ------------------------------------------------------------
-
     @REQUIRES_BENCH
     def test_a_counter_above_tolerance_is_red_and_one_below_is_green(self):
-        # 12.6 against a 10.0 baseline is +26%: inside the 30% total budget,
-        # outside the unit population's own 25% tolerance. That separation is
-        # the point — the per-entry ratchet is not the total restated.
+        # +26% is inside the 30% total budget but outside the unit population's 25%
+        # tolerance: the per-entry ratchet is not the total restated.
         over = self._run_with_tree("ghw-speed-over-tolerance-",
                                    unit_counter=12.6)
         completed, summary = self._execute_compare(over)
@@ -458,19 +381,12 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_the_smoke_gate_fires_on_a_gross_outlier_without_a_number(self):
-        # Armed, and armed on an ENVELOPE: the head has to exceed the
-        # recorded wall MAXIMUM times the factor, so the bound is a multiple
-        # of the worst wall actually observed rather than of an arbitrary
-        # pick from inside the range.
-        # A wall figure at all is the thing being removed; the smoke verdict
-        # is the one wall-derived output that survives, and it survives as a
-        # verdict.
-        # The baseline recorded five seconds; this run took six hundred. The
-        # smoke gate is a cliff detector, not a measurement.
+        # The bound is the recorded wall MAXIMUM times the factor. The baseline
+        # recorded 5 s and this run 600 s: the smoke gate is a cliff detector that
+        # reports a verdict, not a number.
         root = self._run_with_tree("ghw-speed-smoke-", baseline=False,
                                    wall={"unit-suite": 600.0})
-        # Keyed by node id and shaped as an envelope, like every other map
-        # in the baseline, in the population that actually measured it.
+        # Keyed by node id, shaped as an envelope, in the population that measured it.
         self._write_baseline(root, unit_wall={self.UNIT_NODE: envelope(5.0)})
         completed, summary = self._execute_compare(root)
 
@@ -478,7 +394,7 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
                          completed.stdout + completed.stderr)
         self.assertIn("SMOKE FAIL", summary)
         self.assertIn(self.UNIT_NODE, summary)
-        # 600 is the wall seconds the fixture used. A verdict, no number.
+        # 600 is the fixture's wall seconds.
         self.assertNotIn("600", summary)
         self.assertIn("Elapsed time is not reported", summary)
 
@@ -489,7 +405,6 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
         target = root / "head" / "gate/speed-baseline.json"
 
         def run(old_render_entries):
-            """The merge base's copy of the baseline, one entry moved."""
             document = json.loads(target.read_text(encoding="utf-8"))
             document["populations"][self.RENDERER_POPULATION]["entries"] = \
                 old_render_entries
@@ -503,8 +418,7 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
         current = {f"e2e::{name}": envelope(value)
                    for name, value, _ in self.WORKLOADS}
 
-        # The ceiling is raised in the same push that is measured against
-        # it: the merge base recorded 800 and the head records 1200.
+        # The merge base recorded 800 and the head records 1200.
         raised = run({**current,
                       "e2e::bench.render": envelope(800.0)})
         self.assertEqual(raised.returncode, 1, raised.stdout + raised.stderr)
@@ -512,26 +426,22 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
         self.assertIn("e2e::bench.render", raised.stderr)
         self.assertIn(self.RENDERER_POPULATION, raised.stderr)
 
-        # Lowering the recorded maximum is what the ratchet is for.
         lowered = run({**current,
                        "e2e::bench.render": envelope(1200.0)})
         self.assertEqual(lowered.returncode, 0,
                          lowered.stdout + lowered.stderr)
 
     def test_the_baseline_ratchet_honours_a_declared_raise(self):
-        # The green route for a documented re-derivation: when the suite grows
-        # past its recorded envelope, every observation of the new program
-        # lands above the old maximum, and a strict down-only rule would refuse
-        # the very change the baseline's HOW TO RE-DERIVE prescribes. A raise
-        # is allowed only when declared per slot; the declaration is checked
-        # against the documents, not trusted.
+        # When the suite grows past its envelope every observation lands above the old
+        # maximum, and a strict down-only rule would refuse the re-derivation the
+        # baseline prescribes. A raise is allowed only when declared per slot, and the
+        # declaration is checked against the documents.
         root = self._temp_root("ghw-speed-raise-")
         self._write_tree(root, baseline=True)
         comparator = root / "head" / "scripts" / "ci" / "compare_counters.py"
         target = root / "head" / "gate/speed-baseline.json"
 
         def run(old_unit_max, extra=()):
-            """The merge base's copy, with the unit suite moved."""
             document = json.loads(target.read_text(encoding="utf-8"))
             document["populations"][self.UNIT_POPULATION]["entries"] = {
                 self.UNIT_NODE: envelope(old_unit_max)}
@@ -545,25 +455,21 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
         declared = ["--ratchet-allow-raise",
                     f"{self.UNIT_POPULATION}:entries:{self.UNIT_NODE}"]
 
-        # Declared: the raise is honoured and the step would go green.
         ok = run(1.0, extra=declared)
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
 
-        # Undeclared: the same raise stays a failure.
         refused = run(1.0)
         self.assertEqual(refused.returncode, 1, refused.stdout + refused.stderr)
         self.assertIn("went UP", refused.stderr)
         self.assertIn(self.UNIT_NODE, refused.stderr)
 
-        # A declaration naming a move that is not in the documents is
-        # refused rather than honoured: this old maximum is HIGHER, so the
-        # head lowered the ceiling and the declaration lies.
+        # The old maximum is HIGHER, so the head lowered the ceiling and the
+        # declaration lies.
         stale = run(99.0, extra=declared)
         self.assertEqual(stale.returncode, 2, stale.stdout + stale.stderr)
         self.assertIn("declared raised but is not a raise", stale.stderr)
 
-        # A slot declared both removed and raised asks for two opposite
-        # verdicts and is refused before anything is judged.
+        # Opposite verdicts for one slot are refused before anything is judged.
         conflict = run(
             1.0,
             extra=declared + [
@@ -576,11 +482,8 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_an_envelope_from_one_observation_is_refused(self):
-        """A single sample's maximum is a measurement, not a worst case.
-
-        Refused rather than marked: a file that says PROVISIONAL in a key
-        nobody reads reads as authoritative.
-        """
+        # A single sample's maximum is not a worst case. Refused rather than marked:
+        # a PROVISIONAL key nobody reads would look authoritative.
         root = self._run_with_tree("ghw-speed-envelope-n1-")
         document = json.loads((root / "head" / "gate/speed-baseline.json").read_text(
             encoding="utf-8"))
@@ -612,21 +515,14 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_the_gate_is_measured_against_the_recorded_maximum(self):
-        """The head clears `max x (1 + tolerance)`, not `min x (...)`.
-
-        This is the whole point of the envelope: the observed spread is
-        already inside the recorded maximum, so a budget over the middle of
-        the range would fire on noise and a budget over a single stored value
-        would need a tolerance above 1.0.
-        """
+        # The budget is over the recorded max: the observed spread is already inside
+        # it, so a mid-range budget would fire on noise.
         root = self._run_with_tree("ghw-speed-envelope-ceiling-",
                                    unit_counter=12.5)
         # max 10.0 x 1.25 = 12.5 exactly, so this is the boundary.
         completed, summary = self._execute_compare(root)
         self.assertEqual(completed.returncode, 0,
                          completed.stdout + completed.stderr)
-        # The report says what the gate is, every time, so nobody has to
-        # infer it from a threshold.
         self.assertIn("step-change detector", summary.lower())
 
         above = self._run_with_tree("ghw-speed-envelope-over-",
@@ -635,8 +531,6 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
         self.assertEqual(completed.returncode, 1,
                          completed.stdout + completed.stderr)
         self.assertIn("past the down-only tolerance", summary)
-
-    # -- the closed-set renderer gate, unchanged by any of the above ---------
 
     @REQUIRES_BENCH
     def test_compare_runs_once_for_each_report_family(self):
@@ -650,14 +544,8 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_each_population_is_judged_by_its_own_metric(self):
-        """The collision a single document-wide `metric` could not express.
-
-        The renderer population is measured in syscalls and the unit suite in
-        CPU seconds, from one document. If either comparison were reading the
-        other's contract it would refuse outright rather than divide one by
-        the other — which is what this asserts by watching both halves pass
-        at once with two different instruments in play.
-        """
+        # One document, two instruments: a comparison reading the other's contract
+        # would refuse, so both halves passing shows each uses its own.
         root = self._run_with_tree("ghw-speed-two-instruments-")
         self.assertIn(f"Metric: **{self.RENDERER_METRIC}**",
                       self._execute_compare(root)[1])
@@ -665,22 +553,9 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
                       self._execute_compare(root)[1])
 
     def _small_checkout(self, root):
-        """A workspace whose only repository is a checkout at head/.
-
-        The SHAPE the job produces — repository at `head/`, discovery run
-        over it, reports written outside it — with the smallest contents that
-        shape can hold: the scripts the step invokes and one trivial test
-        module. What this control is about is WHERE the step writes, and the
-        size of the population does not bear on that. Running the whole suite
-        here instead would make the control the most expensive thing in the
-        suite, on a box where a leaked run can outlive its own test. A full
-        copy of the repository would make the measured inner discover run the
-        real suite, including this module's step-exec test, which builds
-        another checkout and recursively runs the suite. The population pin
-        below catches a test module leaking into `head/`; the environment
-        re-entry guard is separate from `REQUIRES_BENCH`, which only guards
-        whether the platform supports CPU measurement.
-        """
+        # The job's shape with minimal contents: a full copy would make the inner
+        # discover run the real suite, including the step-exec tests, recursively.
+        # The population pin below catches a test module leaking into head/.
         head = root / "head"
         head.mkdir(parents=True, exist_ok=True)
         shutil.copytree(REPO_ROOT / "scripts", head / "scripts",
@@ -694,8 +569,8 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
             "        self.assertTrue(True)\n", encoding="utf-8")
         return head
 
-    # Every step that runs something, by name. A step added to the speed job must
-    # be added here too, or this enumeration silently stops covering the file.
+    # A running step added to the speed job must be added here, or the enumeration
+    # stops covering the file.
     REPOSITORY_STEPS = (
         "Install the test toolchain",
         "Probe the counter instrument",
@@ -709,7 +584,6 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
     )
 
     def _steps(self):
-        """(name, declares-working-directory, body) for every step."""
         lines = self.steps.job_lines()
         steps = []
         name = None
@@ -738,19 +612,9 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
         return steps
 
     def test_every_repository_step_declares_the_working_directory(self):
-        """Every repository-touching step, checked by NAME.
-
-        A path resolved against the wrong root is the defect class this control
-        exists to catch. A predicate that can be defeated by rewriting the
-        invocation is not a predicate: a substring match on ``python3 scripts/``
-        stays green when a step drops its `working-directory` and rewrites its
-        invocation as `python3 ./scripts/...`, because the substring stops
-        matching and the count floor still holds.
-
-        So the SET is compared against a named list, and the list is checked
-        for completeness: a step that stops running, or starts running without
-        being here, is itself a failure rather than a silent skip.
-        """
+        # Checked by NAME: a substring match on `python3 scripts/` stays green when a
+        # step drops its working-directory and rewrites the call as
+        # `python3 ./scripts/...`.
         steps = dict((n, (w, b)) for n, w, b in self._steps())
         running = {n for n, (w, b) in steps.items() if "run:" in b}
         self.assertEqual(running, set(self.REPOSITORY_STEPS),
@@ -831,14 +695,9 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
     @REQUIRES_BENCH
     @REQUIRES_STATEMENT
     def test_the_unit_suite_step_WRITES_where_the_next_step_READS(self):
-        """The step executed, and its output proved to land where it must.
-
-        A step list that declares the convention's `working-directory` on five
-        steps and leaves it off the sixth runs discovery one level above the
-        checkout, finds no tests, and the counter measures interpreter startup.
-        Text cannot catch that — only running the step and finding its JUnit
-        where the next step looks for it.
-        """
+        # A step without working-directory runs discovery above the checkout, finds
+        # no tests, and the counter measures interpreter startup; only running the
+        # step and finding its JUnit where the next step looks catches that.
         root = self._temp_root("ghw-speed-unit-step-exec-")
         self._small_checkout(root)
         declared, working_dir, block = self.steps.step_run(
@@ -860,12 +719,8 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
     @REQUIRES_BENCH
     @REQUIRES_STATEMENT
     def test_the_unit_suite_step_would_write_nothing_without_its_directory(self):
-        """The mutation, proven.
-
-        The same step run from the workspace cannot even find the counter, and
-        reports nothing. A control that only proves it works has not proved
-        it can fail.
-        """
+        # The same step from the workspace cannot find the counter and reports
+        # nothing: proof the control can fail.
         root = self._temp_root("ghw-speed-unit-step-mutation-")
         self._small_checkout(root)
         declared, working_dir, block = self.steps.step_run(
@@ -882,30 +737,22 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_the_compare_step_FINDS_the_baseline_in_the_checkout(self):
-        """The defect that made four dispatch runs green for the wrong reason.
-
-        `--baseline "$GH_WIDGETS_BASELINE"` names a REPOSITORY-relative
-        file. A step
-        rooted at the workspace resolves it against the workspace, finds
-        nothing, and the comparator takes its missing-baseline path — a
-        legitimate GREEN, with a baseline unread in the tree. This builds the
-        job's shape and requires a VERDICT, where the text assertions that
-        shipped the bug stayed green.
-        """
+        # `--baseline "$GH_WIDGETS_BASELINE"` is repository-relative: a step rooted at
+        # the workspace finds nothing and the comparator takes its missing-baseline
+        # path, a legitimate green with the baseline unread. Requires a verdict.
         root = self._run_with_tree("ghw-speed-baseline-found-")
         baseline = root / "head" / "gate/speed-baseline.json"
         self.assertTrue(baseline.is_file(),
                         "the fixture puts the baseline INSIDE the checkout, "
                         "which is where the job's convention puts it")
-        # A decoy at the workspace root: the bug being guarded against would
-        # have found this one and reported a verdict from it. Nothing should.
+        # A decoy at the workspace root that no step should read.
         (root / "gate").mkdir()
         (root / "gate/speed-baseline.json").write_text("{}", encoding="utf-8")
 
         completed, summary = self._execute_compare(root)
 
-        # Checked before the exit code, so that a regression reports the
-        # thing it is: the comparator having found no baseline.
+        # Before the exit code, so a regression reports the comparator finding no
+        # baseline.
         self.assertNotIn("No baseline to compare against",
                          completed.stdout + completed.stderr,
                          "the step could not reach the baseline: its path is "
@@ -920,20 +767,14 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_the_compare_step_would_miss_a_baseline_it_cannot_reach(self):
-        """The mutation, proven: run the same step from the workspace.
-
-        With the baseline inside the checkout and the cwd one level up, the
-        comparator finds nothing and exits 0. That is the exact shape of the
-        defect, asserted so the passing test above is known to be able to fail.
-        """
+        # With the baseline inside the checkout and the cwd one level up, the
+        # comparator finds nothing and exits 0: proof the test above can fail.
         root = self._run_with_tree("ghw-speed-baseline-mutation-")
         declared, working_dir, block = self.steps.step_run("Compare")
         self.assertEqual(working_dir, "head")
-        # The scripts are reachable from the workspace too, so the step runs
-        # all the way to the comparison — which is the shape of the defect:
-        # the step found everything it was given and reported success on a
-        # baseline it never opened. Without this the block would die earlier,
-        # on the first missing script, and prove nothing about the baseline.
+        # Scripts reachable from the workspace let the step reach the comparison;
+        # otherwise it dies on the first missing script and proves nothing about the
+        # baseline.
         shutil.copytree(root / "head" / "scripts", root / "scripts")
         broken = self.steps.bash(block, root, None,
                                  self.steps.env_for(declared, root))
@@ -943,13 +784,8 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_a_missing_baseline_with_a_failed_suite_is_still_clean(self):
-        """No baseline AND a suite that did not pass.
-
-        `_no_baseline` reads the head reports to know what it measured, and that
-        read can fail in its own right; escaping as a traceback would land on
-        exit 1 by accident. It is a problem with the HEAD, so it reports as
-        one: exit 2 with the reason.
-        """
+        # `_no_baseline` reads the head reports and that read can fail; escaping as a
+        # traceback would land on exit 1 by accident.
         root = self._run_with_tree("ghw-speed-missing-and-failed-",
                                    baseline=False)
         for round_number in (1, 2):
@@ -975,12 +811,7 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_a_missing_baseline_prints_no_traceback(self):
-        """The green first-push path, asserted on OUTPUT not just its code.
-
-        The exit code alone would not have caught the original: the handler
-        raised, the traceback reached stderr, and the shell's status
-        happened to be right. This pins the property that failed.
-        """
+        # Output, not just the code: a handler that raises can still exit right.
         root = self._run_with_tree("ghw-speed-missing-baseline-",
                                    baseline=False)
         completed, summary = self._execute_compare(root)
@@ -992,8 +823,8 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
         self.assertIn("No baseline to compare against", summary)
 
     def test_the_total_budget_is_not_named_like_the_threshold(self):
-        """`tolerance` in the baseline is the gate. An env var reading as
-        "the maximum" would be read as the threshold and is not."""
+        # `tolerance` in the baseline is the gate; an env var named like a maximum
+        # would be misread as the threshold.
         text = self.steps.job_text()
         self.assertNotIn("      MAX_REGRESSION:", text)
         self.assertIn('GH_WIDGETS_TOTAL_BUDGET: "0.30"', text)
@@ -1001,12 +832,8 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_workload_listing_that_fails_stops_the_compare_step(self):
-        """A producer that dies must not silently empty the required list.
-
-        bash -e cannot see a process substitution's exit status, so an unguarded
-        broken listing would leave no --require-test at all, and the run would
-        report green.
-        """
+        # bash -e cannot see a process substitution's exit status, so an unguarded
+        # broken listing would leave no --require-test and the run would report green.
         root = self._run_with_tree("ghw-speed-compare-broken-listing-")
         self._edit_harness(root, 'if "--list-workloads" in argv:',
                            'if "--list-workloads-v2" in argv:')
@@ -1018,7 +845,6 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_empty_workload_listing_stops_the_compare_step(self):
-        """A producer that prints nothing is as disabling as one that dies."""
         root = self._run_with_tree("ghw-speed-compare-empty-listing-")
         self._edit_harness(root, "        print(workload_node_id(workload[0]))",
                            "        pass  # deliberately empty listing")
@@ -1030,10 +856,8 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_exempting_every_workload_stops_the_compare_step(self):
-        """The other self-disable: naming all three empties the required list.
-
-        Same false green as a broken listing, by configuration.
-        """
+        # Naming every workload empties the required list: a false green by
+        # configuration.
         root = self._run_with_tree("ghw-speed-compare-all-allowed-",
                                    omit_renderer="bench.render-impact")
         completed, _ = self._execute_compare(
@@ -1047,13 +871,12 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_a_baseline_without_a_population_is_refused(self):
-        # One document carries several contracts. Guessing which one this run
-        # is being held to is the accommodation the gate exists to refuse.
+        # One document carries several contracts; guessing which applies is what the
+        # gate refuses.
         root = self._run_with_tree("ghw-speed-no-population-")
-        # The step's own block with the flag removed, so what is under test is
-        # the comparator's refusal and not a shell quoting accident — and it
-        # still runs with the step's env and working directory, or it would be
-        # testing a different command from the one that ships.
+        # The step's own block minus the flag, still with its env and working
+        # directory, so the refusal under test is the comparator's, not a quoting
+        # accident.
         stripped = "".join(
             line for line in self.steps.step_run("Compare")[2].splitlines(True)
             if "--population unit-suite" not in line)
@@ -1076,7 +899,6 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_missing_renderer_workload_fails_the_compare_step(self):
-        """A shipped renderer that stops being measured is red."""
         root = self._run_with_tree("ghw-speed-compare-missing-renderer-",
                                    omit_renderer="bench.render-impact")
         completed, summary = self._execute_compare(root)
@@ -1087,15 +909,9 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_declared_workload_removal_passes_the_compare_step(self):
-        """The exemption surface, for a workload the harness still lists.
-
-        This is the only state GH_WIDGETS_ALLOWED_WORKLOAD_REMOVALS can
-        actually reach:
-        the harness keeps measuring the workload, so the report contains it,
-        and the gate is told not to require it. A genuine retirement — a
-        renderer actually deleted — does NOT come through here; see
-        test_retiring_a_workload_from_workloads_needs_no_exemption.
-        """
+        # The only state GH_WIDGETS_ALLOWED_WORKLOAD_REMOVALS reaches: the harness
+        # still measures the workload and the gate is told not to require it. A real
+        # retirement is test_retiring_a_workload_from_workloads_needs_no_exemption.
         root = self._run_with_tree("ghw-speed-compare-allowed-removal-",
                                    omit_renderer="bench.render-impact")
         completed, summary = self._execute_compare(
@@ -1107,12 +923,8 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
 
     @REQUIRES_BENCH
     def test_retiring_a_workload_from_workloads_needs_no_exemption(self):
-        """The real retirement path: dropped from WORKLOADS, no exemption.
-
-        The harness then measures neither side, so the closed-set check has
-        nothing unexplained to complain about. This asserts it, so the
-        exemption surface is not mistaken for the retirement procedure.
-        """
+        # Dropped from WORKLOADS, no exemption: the harness measures neither side, so
+        # the closed-set check has nothing unexplained to flag.
         def retire_impact(source):
             return source.replace(
                 '    ("render-impact", "src/render-impact.py", ("impact.svg",),\n'
@@ -1124,14 +936,10 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
         harness.write_text(
             retire_impact(harness.read_text(encoding="utf-8")),
             encoding="utf-8")
-        # The workload id list is regenerated from the EDITED harness, the
-        # way the workflow regenerates it, so retiring a workload really does
-        # remove it from the population — and the baseline records that
-        # population, so retiring one legitimately requires re-deriving the
-        # renderer digest in the same commit. That is the discipline working,
-        # not an obstacle: the change is visible in the diff, and the ratchet
-        # does not object because a digest is a description of what was
-        # measured rather than a ceiling on it.
+        # Regenerated from the EDITED harness, as the workflow does. The baseline
+        # records the population, so retiring a workload re-derives the renderer
+        # digest in the same commit; the ratchet does not object because a digest
+        # describes what was measured, not a ceiling.
         self._write_workload_population(root)
         self._rederive_renderer_population(root)
         self._write_report(
@@ -1140,10 +948,8 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
             self.RENDERER_METRIC)
         shutil.copyfile(root / "reports" / "bench-head-1.xml",
                         root / "reports" / "bench-head-2.xml")
-        # A retired workload's baseline entry goes with it. The COMPARE half
-        # is what this test asserts; the RATCHET half — that the deletion is
-        # accepted because the harness no longer lists the workload, and
-        # refused when nothing declares it — is in the four cases below.
+        # The retired workload's baseline entry goes with it; this test covers only
+        # the compare half.
         document = json.loads((root / "head" / "gate/speed-baseline.json").read_text(
             encoding="utf-8"))
         document["populations"]["renderer-workloads"]["entries"].pop(
@@ -1322,13 +1128,9 @@ class TestPullRequestRatchet(unittest.TestCase):
 
     @REQUIRES_POSIX_SHELL
     def test_an_unreadable_head_baseline_fails_the_step_at_the_derivation(self):
-        """Pins that the step relies on `bash -e` for the derivation's exit 2.
-
-        The head document records an n=1 envelope, so `read_baseline` raises
-        and the entry point exits 2 inside `raise_slots="$(...)"`. Without
-        `-e` the step would carry on to the comparator; the absent comparator
-        verdict proves the step died at the substitution.
-        """
+        # Relies on `bash -e`: the n=1 envelope makes `read_baseline` raise and the
+        # entry point exit 2 inside `raise_slots="$(...)"`; without `-e` the step would
+        # carry on to the comparator.
         self.fixture.new["populations"]["unit-suite"]["entries"][
             "counter::unit-suite"]["n"] = 1
         self._merge_checkout(raise_baseline=True,

@@ -1,10 +1,4 @@
-"""Git clone, blame, and live-line counting for ``render-impact.py``.
-
-The impact renderer keeps the scoring and SVG paths in its entry-point module,
-while this module owns the I/O-heavy live-code pass.  ``configure`` receives
-the renderer's already-loaded ``ghwidgets_common`` module so the split does
-not create a second copy of the shared runtime module.
-"""
+"""Git clone, blame, and live-line counting for ``render-impact.py``."""
 
 import contextlib
 import importlib.util
@@ -23,13 +17,8 @@ from typing import Any
 # Each donor needs its own bootstrap before sibling modules are importable.
 # pylint: disable=duplicate-code
 def _load_sibling(name):
-    """Load beside this donor under the normal per-module import lock.
-
-    If Python removes _ModuleLockManager, shared per-name threading locks
-    still serialize by-path loads and roll back failures. During fallback
-    execution a None registration makes normal imports fail honestly; this
-    fallback cannot coordinate normal imports already in progress.
-    """
+    """Load beside this donor under the normal per-module import lock."""
+    # Fallback (no _ModuleLockManager): it cannot coordinate normal imports already in progress.
     lock_manager = getattr(getattr(importlib, "_bootstrap", None),
                            "_ModuleLockManager", None)
     if lock_manager is None:
@@ -71,7 +60,7 @@ def _load_sibling(name):
 
 
 impact_clone = _load_sibling("impact_clone")
-# Preserve the clone/scratch surface and renderer-visible stdlib exports.
+# Re-exports the renderer and its tests reach through this module.
 _CLONE_PROCESSES = getattr(impact_clone, "_CLONE_PROCESSES")
 _CLONE_STARTING = getattr(impact_clone, "_CLONE_STARTING")
 _CLONE_PROCESSES_LOCK = getattr(impact_clone, "_CLONE_PROCESSES_LOCK")
@@ -113,25 +102,15 @@ FAME_CMD = ["git", "-c", "core.quotePath=false", "fame", "-e", "-w", "--format",
 
 
 def configure(common_module: Any) -> None:
-    """Bind the shared module used by the renderer's live-code pass."""
     global common
     common = common_module
     impact_clone.configure(common_module)
 
 
 def check_git_fame():
-    """Verify the installed git-fame is the patched build, and SAY SO.
-
-    This renderer runs unattended on a timer, so a check that is silent on
-    success is indistinguishable from a check that never ran — the absence of
-    the line has to be the alarm, which only works when success is noisy.
-    Stock git-fame is degraded (serial blame, several times slower), not
-    wrong, so this warns and continues rather than aborting.
-    """
-    # NOTE: `git-fame`, not `git fame`. Git's dispatcher rewrites
-    # `git <cmd> --help` into `man git-<cmd>`, so `git fame --help` prints
-    # "No manual entry for git-fame" and greps as if --jobs were absent —
-    # even when the patched build IS installed. Invoke the binary directly.
+    # Prints on success too: the renderer runs unattended, so a missing line is the alarm.
+    # Stock git-fame is only slower, so this warns and continues.
+    # Invoke `git-fame` directly: `git fame --help` becomes `man git-fame` and lacks --jobs.
     try:
         r = common.run_process(["git-fame", "--help"], capture_output=True,
                                text=True, timeout=60, check=False)
@@ -149,11 +128,8 @@ def check_git_fame():
     return True
 
 
-# Per-repo phase timings for the blame pass. Opt in with GH_WIDGETS_DEBUG_TIMING,
-# and read once at import so the flag cannot change mid-run. This exists
-# because the blame pass is the only slow part of a render and its cost splits
-# across two very different resources -- `git clone` is network-bound and
-# `git fame` is CPU-bound -- which a single wall-clock number cannot separate.
+# Opt-in per-repo timings, read once at import. Clone is network-bound and git fame
+# CPU-bound, which one wall-clock number cannot separate.
 DEBUG_TIMING = bool(os.environ.get("GH_WIDGETS_DEBUG_TIMING"))
 _TIMINGS = []
 _PHASES = {}
@@ -162,12 +138,7 @@ _T0 = time.monotonic()
 
 @contextlib.contextmanager
 def timed_phase(name):
-    """Attribute a non-blame phase.
-
-    Everything outside the blame pass is a stable ~36s of a ~600s run,
-    which is too big to leave unnamed: an unmeasured phase cannot be
-    optimised and cannot be shown to be irrelevant either.
-    """
+    # Everything outside the blame pass is a stable ~36s of a ~600s run.
     if not DEBUG_TIMING:
         yield
         return
@@ -180,7 +151,6 @@ def timed_phase(name):
 
 
 def _record_timing(repo, clone_s, fame_s, total, wait_s=0.0):
-    """Record clone/blame timings when the optional instrumentation is on."""
     if DEBUG_TIMING:
         _TIMINGS.append((repo, clone_s, fame_s, total, wait_s))
         print(f"    timing {repo}: clone {clone_s:6.1f}s  wait {wait_s:6.1f}s  "
@@ -188,7 +158,6 @@ def _record_timing(repo, clone_s, fame_s, total, wait_s=0.0):
 
 
 def print_timing_summary():
-    """Report the measured blame and named non-blame phase totals."""
     if not (DEBUG_TIMING and _TIMINGS):
         return
     clone = sum(t[1] for t in _TIMINGS)
@@ -208,9 +177,7 @@ def print_timing_summary():
               f"{n:>10,} loc  {repo}", flush=True)
     for name, secs in sorted(_PHASES.items(), key=lambda kv: -kv[1]):
         print(f"  {name:<12}{secs:8.1f}s", flush=True)
-    # The closing line is the point of all of this: named phases against the
-    # real elapsed time. A residual that grows is an instrument with a hole
-    # in it, not a fast run.
+    # A growing unattributed residual means a hole in the instrumentation.
     named = wait + fame + sum(_PHASES.values())
     elapsed = time.monotonic() - _T0
     print(f"  ---\n  named       {named:8.1f}s of {elapsed:8.1f}s elapsed "
@@ -218,16 +185,13 @@ def print_timing_summary():
 
 
 def _git_output_cap_bytes():
-    """Return the per-command stdout cap, defaulting to 512 MiB."""
     # 512 MiB is over six times the linear extrapolation of the measured 5.1 MiB
-    # incremental blame output on a 107k-loc repo, with headroom for today's
-    # largest 1.65M-loc repo while putting a firm ceiling on pathological output.
+    # incremental blame output on a 107k-loc repo, with headroom for the 1.65M-loc repo.
     cap_mb = common.env_float("GH_WIDGETS_GIT_OUTPUT_CAP_MB", 512)
     return max(1, int(cap_mb * 1024 * 1024))
 
 
 def _kill_process_tree(proc):
-    """Kill a command and its children when the platform supports groups."""
     if os.name == "posix":
         try:
             os.killpg(proc.pid, signal.SIGKILL)
@@ -238,7 +202,6 @@ def _kill_process_tree(proc):
 
 
 def _read_bounded_stdout(proc, output, limit, overflow, read_errors):
-    """Read one command's stdout and kill its process group on overflow."""
     stream = proc.stdout
     if stream is None:
         return
@@ -260,7 +223,6 @@ def _read_bounded_stdout(proc, output, limit, overflow, read_errors):
 
 
 def _read_bounded_stdout_posix(proc, output, limit, deadline, cmd, timeout):
-    """Read a bounded pipe with readiness polling, without a helper thread."""
     stream = proc.stdout
     if stream is None:
         return
@@ -287,10 +249,6 @@ def _read_bounded_stdout_posix(proc, output, limit, deadline, cmd, timeout):
 
 
 def _run_bounded(cmd, *, cwd=None, timeout=600):
-    """Capture at most the configured stdout bytes before killing the child.
-
-    Timing includes stdout drain and timeout cleanup.
-    """
     limit = _git_output_cap_bytes()
     program = 'git-fame' if cmd == FAME_CMD else Path(cmd[0]).name
     with common.timing.track('process', program), \
@@ -338,7 +296,7 @@ def _run_bounded(cmd, *, cwd=None, timeout=600):
 
 
 def git_out(dest, *args):
-    """Run git in ``dest``, keeping non-UTF-8 path bytes for argv."""
+    # surrogateescape keeps non-UTF-8 path bytes usable as argv.
     cmd = ["git", "-C", str(dest), "-c", "core.quotePath=false", *args]
     result = _run_bounded(cmd, timeout=600)
     stdout = result.stdout.decode("utf-8", errors="surrogateescape")
@@ -350,12 +308,10 @@ def git_out(dest, *args):
 
 
 def _without_head_prefix(path):
-    """Remove git-grep's tree prefix from a path, when present."""
     return path[len("HEAD:"):] if path.startswith("HEAD:") else path
 
 
 def _text_line_total(dest, texts):
-    """Sum grep counts over the text paths in ``texts``."""
     counts = git_out(dest, "grep", "-I", "-c", "-z", "", "HEAD")
     total = 0
     cursor = 0
@@ -375,7 +331,6 @@ def _text_line_total(dest, texts):
 
 
 def our_touched_files(dest, emails):
-    """Return paths touched by any commit authored by one of ``emails``."""
     files = set()
     for email in emails:
         out = git_out(dest, "log", "HEAD", "--fixed-strings",
@@ -386,7 +341,6 @@ def our_touched_files(dest, emails):
 
 
 def our_first_commit_date(dest, emails):
-    """Return the author date of our earliest commit, or ``None``."""
     oldest = None
     for email in emails:
         out = git_out(dest, "log", "HEAD", "--fixed-strings",
@@ -399,10 +353,8 @@ def our_first_commit_date(dest, emails):
 
 
 def rename_closure(dest, paths, since=None):
-    """Extend ``paths`` with everything they were renamed into."""
-    # --diff-merges=first-parent: `git log --name-status` shows NOTHING for a
-    # merge commit by default, and a rename performed during a merge is
-    # therefore invisible. One real chain needed exactly that hop.
+    # --diff-merges=first-parent: `git log --name-status` shows nothing for a merge
+    # commit by default, hiding a rename made during a merge.
     scan = ["log", "HEAD", "--diff-filter=R", "--name-status", "-M",
             "-z", "--diff-merges=first-parent", "--format="]
     if since:
@@ -417,8 +369,7 @@ def rename_closure(dest, paths, since=None):
             events.append((old, new))
         index += 3
     reachable = set(paths)
-    # A chain can be discovered out of order, so iterate to a fixpoint rather
-    # than assuming one pass down the log catches every hop.
+    # Chains can surface out of order, so iterate to a fixpoint.
     changed = True
     while changed:
         changed = False
@@ -430,26 +381,21 @@ def rename_closure(dest, paths, since=None):
 
 
 def targeted_counts(dest, emails):
-    """Return ``(ours, total)`` without blaming every file."""
-    # TWO greps, with DIFFERENT patterns, because git-fame uses `.` to decide
-    # which files are text: a file containing only blank lines matches the
-    # empty pattern but not `.`, so git-fame skips it entirely while a naive
-    # count includes its lines.
+    # Two greps with different patterns: git-fame uses `.` to decide which files are text,
+    # so a blank-lines-only file matches the empty pattern but git-fame skips it.
     texts = {_without_head_prefix(path)
              for path in git_out(dest, "grep", "-I", "--name-only", "-z",
                                  ".", "HEAD").split("\0")
              if path}
     total = _text_line_total(dest, texts)
     touched = our_touched_files(dest, emails)
-    # Only pay for recovery scans when a path we touched vanished from the
-    # tree -- the only way a rename can have hidden our lines.
+    # A rename can hide our lines only when a touched path vanished from the tree.
     gone = touched - texts
     if gone:
         touched = rename_closure(dest, touched,
                                  since=our_first_commit_date(dest, emails))
-        # `git log` does not record every link that `git blame` follows. A
-        # same-basename current file is a safe, bounded fallback: blaming a
-        # file we never touched yields zero.
+        # `git log` misses links that `git blame` follows. A same-basename file is a
+        # safe fallback: blaming a file we never touched yields zero.
         by_base = {}
         for path in texts:
             by_base.setdefault(path.rsplit("/", 1)[-1], []).append(path)
@@ -463,7 +409,6 @@ def targeted_counts(dest, emails):
 
 
 def blamed_lines_for(blame_out, emails):
-    """Return lines in incremental blame output authored by ``emails``."""
     seen = {}
     ours = 0
     sha = None
@@ -484,7 +429,6 @@ def blamed_lines_for(blame_out, emails):
 
 
 def blame_repo(repo, dest, emails, clone_s=0.0, wait_s=0.0):
-    """Aggregate surviving LOC per author email with git-fame."""
     t1 = time.monotonic()
     fm = _run_bounded(list(FAME_CMD), cwd=str(dest), timeout=600)
     fame_s = time.monotonic() - t1
@@ -506,10 +450,7 @@ def blame_repo(repo, dest, emails, clone_s=0.0, wait_s=0.0):
     return ours, total
 
 
-# How the per-repo line counts are produced:
-#   targeted - blame only the files our own commits touched (the default)
-#   fame     - git-fame over every file (the reference)
-#   both     - run BOTH and fail loudly on any disagreement
+# targeted (default): blame only files our commits touched. fame: reference. both: compare.
 BLAME_METHOD = os.environ.get(
     "GH_WIDGETS_BLAME_METHOD",
     os.environ.get("BLAME_METHOD", "targeted")).strip().lower()
@@ -517,7 +458,6 @@ _DISAGREEMENTS = []
 
 
 def counts_for(repo, dest, emails, clone_s=0.0, wait_s=0.0):
-    """Return ``(ours, total)`` by the configured method."""
     if BLAME_METHOD == "targeted":
         t1 = time.monotonic()
         ours, total = targeted_counts(dest, emails)
@@ -539,11 +479,7 @@ def counts_for(repo, dest, emails, clone_s=0.0, wait_s=0.0):
 
 
 def print_method_comparison():
-    """Report the fast path's agreement under ``GH_WIDGETS_BLAME_METHOD=both``.
-
-    Returns the number of disagreeing repos so a caller can fail on it; zero
-    under any other method, where nothing was compared.
-    """
+    # Returns the disagreement count so a caller can fail on it; 0 unless method is both.
     if BLAME_METHOD != "both":
         return 0
     if _DISAGREEMENTS:
@@ -559,7 +495,6 @@ def print_method_comparison():
 
 def update_loc(candidate_repos, totals, cached_ourloc, resync, emails,
                *, blame_fn=None):
-    """Refresh per-repo live-line counts, retrying failed or moved heads."""
     if blame_fn is None:
         blame_fn = blame_moved
     ourloc = dict(cached_ourloc)
@@ -573,9 +508,7 @@ def update_loc(candidate_repos, totals, cached_ourloc, resync, emails,
         if not t or not t["head"]:
             continue  # resolved with no default-branch head: keep any cached entry
         if pins:
-            # Blaming an unpinned repo would put one repo's counts on a moving
-            # target while every other repo is fixed, so refuse the whole run
-            # rather than quietly produce a half-pinned comparison.
+            # An unpinned repo would be a moving target among fixed ones: refuse the run.
             pin = pins.get(repo)
             if not pin:
                 raise SystemExit(f"error: {repo} is blamed but absent from "
@@ -585,13 +518,9 @@ def update_loc(candidate_repos, totals, cached_ourloc, resync, emails,
             t = {**t, "head": pin["head"],
                  "branch": pin["branch"] or t["branch"]}
         entry = ourloc.get(repo) or {}
-        # Only a real count at an unchanged head suppresses a re-clone. An error
-        # entry records a failure, not a result: skipping it would freeze the
-        # repo out of the card until its HEAD moved or the weekly --resync
-        # re-blamed everything. The retry needs no cap of its own --
-        # update_loc runs once per render, so a hard-down repo costs one clone
-        # attempt per run, and that attempt is a subprocess carrying
-        # clone_repo's own 300s timeout, not an unbounded wait.
+        # An error entry is a failure, not a result, so it is retried: skipping it would
+        # freeze the repo out until its HEAD moved. One clone attempt per run, bounded
+        # by clone_repo's 300s timeout.
         if not resync and entry.get("head") == t["head"] and "ours" in entry:
             continue
         moved.append((repo, t))
@@ -600,7 +529,6 @@ def update_loc(candidate_repos, totals, cached_ourloc, resync, emails,
 
 
 def blame_moved(moved, ourloc, emails, *, prefetch_fn=None, count_fn=None):  # pylint: disable=too-many-locals
-    """Clone, blame, and record each entry in ``moved``."""
     if prefetch_fn is None:
         prefetch_fn = prefetched_clones
     if count_fn is None:

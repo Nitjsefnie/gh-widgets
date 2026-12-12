@@ -28,7 +28,7 @@ SPEED_RATCHET = REPO_ROOT / "scripts" / "ci" / "speed_ratchet.py"
 
 
 def load_speed_ratchet():
-    """Import the new CLI by path so coverage exercises it in this process."""
+    # Loaded by path so coverage sees it in this process.
     spec = importlib.util.spec_from_file_location(
         "ghw_speed_ratchet_test", SPEED_RATCHET)
     if spec is None or spec.loader is None:
@@ -46,16 +46,11 @@ WORKLOAD_NODES = ("e2e::bench.render", "e2e::bench.render-impact",
 
 
 def envelope(value, samples=6):
-    """A baseline entry as an OBSERVED RANGE: min, max and sample count."""
     return {"min": round(value * 0.8, 6), "max": value, "n": samples}
 
 
 def document(*, impact=1.3514, wall=0.085, drop_impact=False):
-    """A baseline document shaped like the committed one, for refusal tests.
-
-    Only the fields the ratchet reads are present; the validator is not under
-    test here, `test_baseline.py` owns it.
-    """
+    # Only the fields the ratchet reads; `test_baseline.py` owns the validator.
     entries = {node: envelope(impact if "impact" in node else 1.0)
                for node in WORKLOAD_NODES}
     if drop_impact:
@@ -85,14 +80,12 @@ class TestTheDownOnlyRatchet(unittest.TestCase):
     steps = StepRunner()
 
     def temp_root(self, prefix):
-        """A directory that outlives this test and not the next."""
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
         return Path(stack.enter_context(
             _ghw_temp.tempdir(prefix=prefix)))
 
     def run_ratchet(self, base, head, allow_removals=()):
-        """The real comparator, in its ratchet mode, over two documents."""
         root = self.temp_root("ghw-ratchet-")
         base_path = root / "base.json"
         head_path = root / "head.json"
@@ -105,8 +98,6 @@ class TestTheDownOnlyRatchet(unittest.TestCase):
         return subprocess.run(command, capture_output=True, text=True,
                               check=False)
 
-    # -- a removal nobody declared is a raise -------------------------------
-
     def test_an_undeclared_removal_is_refused(self):
         refused = self.run_ratchet(document(),
                                    document(drop_impact=True))
@@ -116,12 +107,7 @@ class TestTheDownOnlyRatchet(unittest.TestCase):
                       refused.stderr)
 
     def test_a_declared_removal_is_the_green_route_out(self):
-        """The documented retirement, once the step declares it.
-
-        Retiring a renderer workload means dropping it from WORKLOADS and
-        removing its entry. A ratchet that refuses every deletion blocks that
-        while a shipped test asserts the route works.
-        """
+        # Retiring a renderer workload drops it from WORKLOADS and removes its entry.
         retired = self.run_ratchet(
             document(), document(drop_impact=True),
             allow_removals=["renderer-workloads:entries:"
@@ -131,12 +117,8 @@ class TestTheDownOnlyRatchet(unittest.TestCase):
         self.assertIn("no entry raised", retired.stdout)
 
     def test_a_declared_removal_that_is_still_recorded_is_refused(self):
-        """The other half of the trade, and it is the half that bites.
-
-        A declared removal that is STILL in the document is an entry deleted
-        while its workload stayed: `compare()` would intersect it away
-        silently, which is the decorative outcome the ratchet exists to stop.
-        """
+        # `compare()` would silently intersect away an entry declared removed
+        # but still recorded.
         refused = self.run_ratchet(
             document(), document(),
             allow_removals=["renderer-workloads:entries:e2e::bench.render"])
@@ -145,15 +127,9 @@ class TestTheDownOnlyRatchet(unittest.TestCase):
         self.assertIn("declared removed but is still recorded",
                       refused.stderr)
 
-    # -- both maps are governed ---------------------------------------------
-
     def test_the_wall_ceilings_are_governed_too(self):
-        """The raised-entries check covers the whole document, `wall` included.
-
-        `raised_entries` must iterate `wall` as well as `entries`, or the smoke
-        ceiling could rise from 0.085 s to 99 s in one push while the step
-        reports success.
-        """
+        # `raised_entries` must iterate `wall` too, or the smoke ceiling could
+        # rise from 0.085 s to 99 s unnoticed.
         raised = self.run_ratchet(document(wall=0.085), document(wall=99.0))
         self.assertEqual(raised.returncode, 1, raised.stdout + raised.stderr)
         self.assertIn("renderer-workloads:wall:e2e::bench.render",
@@ -165,18 +141,10 @@ class TestTheDownOnlyRatchet(unittest.TestCase):
                          lowered.stdout + lowered.stderr)
         self.assertIn("no entry raised", lowered.stdout)
 
-    # -- the STEP's derivation, executed ------------------------------------
-
     @REQUIRES_POSIX_SHELL
     def test_the_ratchet_step_declares_every_retired_workload(self):
-        """The workflow half: every retired workload is declared.
-
-        `e2e::bench.render` is a PREFIX of the other two, so a step matching
-        with `case "$listing" in *"$node"*` would read a retired bench.render
-        as still present and never declare it, leaving one of three workloads
-        with no green route to retirement. All three cases, each with the
-        other two still listed.
-        """
+        # `e2e::bench.render` is a prefix of the other two ids, so a glob match
+        # would read it as still listed.
         for retired, still_listed in (
                 ("e2e::bench.render",
                  ["e2e::bench.render-impact",
@@ -199,7 +167,6 @@ class TestTheDownOnlyRatchet(unittest.TestCase):
     @REQUIRES_POSIX_SHELL
     def test_listed_workload_is_not_retired_when_more_listing_output_is_delayed(
             self):
-        """A match must not close the producer pipe before its later writes."""
         _declared, _working_dir, block = self.steps.step_run(
             "The committed baseline only ratchets down")
         lines = block.splitlines()
@@ -231,8 +198,7 @@ class TestTheDownOnlyRatchet(unittest.TestCase):
         env = self.steps.env_for(
             {"LISTING_PRODUCER": str(producer), "PYTHON": sys.executable},
             root)
-        # Bound the regression itself as well as its fixture delay so a broken
-        # workflow fragment cannot hang the suite indefinitely.
+        # The timeout keeps a broken fragment from hanging the suite.
         result = subprocess.run(
             ["bash", "-e", "-o", "pipefail", "-c", script],
             cwd=root, env=env, capture_output=True, text=True, check=False,
@@ -245,18 +211,12 @@ class TestTheDownOnlyRatchet(unittest.TestCase):
 
     @REQUIRES_POSIX_SHELL
     def test_nothing_is_declared_when_the_harness_still_lists_everything(self):
-        """The other direction, so the check cannot simply always declare."""
         self.assertEqual(self._declared_removals(list(WORKLOAD_NODES)), [])
 
     def _declared_removals(self, listing):
-        """The STEP's own derivation fragment, run against a fixed listing.
-
-        Sliced out of the `speed` job in `tests.yml` between the line that reads
-        `--list-workloads` and the step's announcement of what it derived,
-        with only the harness's answer substituted. `$(...)` emits one id per
-        line and `grep -x` matches whole lines, so the substitution is
-        newline-separated too.
-        """
+        # Slice of the `speed` job in `tests.yml` with only the harness's answer
+        # substituted; `$(...)` emits one id per line and `grep -x` matches whole
+        # lines, so the substituted listing is newline-separated too.
         _declared, _working_dir, block = self.steps.step_run(
             "The committed baseline only ratchets down")
         lines = block.splitlines(True)
@@ -288,16 +248,9 @@ class TestTheDownOnlyRatchet(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done.stdout.split()
 
-    # -- the RAISE derivation, executed --------------------------------------
-
     def _raise_step(self, old_doc, new_doc, message="", extra=None):
-        """Run the STEP's own declaration block against a carrier repository.
-
-        Sliced out of the `speed` job in `tests.yml` from the declaration
-        block's header through the loop that builds the comparator args.
-        The fragment reads the base copy from $RUNNER_TEMP and the head from
-        $GH_WIDGETS_BASELINE, exactly as the step does.
-        """
+        # The fragment reads the base copy from $RUNNER_TEMP and the head from
+        # $GH_WIDGETS_BASELINE, as the step does.
         block = self.steps.step_run(
             "The committed baseline only ratchets down")[2]
         lines = block.splitlines(True)
@@ -326,15 +279,8 @@ class TestTheDownOnlyRatchet(unittest.TestCase):
 
     @REQUIRES_POSIX_SHELL
     def test_the_ratchet_step_declares_both_unit_raises_separately(self):
-        """The raise derivation, executed against two documents.
-
-        The first live run of this derivation printed the slots
-        space-joined on one line and the step's `while IFS= read -r` loop
-        splits on newlines, so both declarations arrived as ONE undeclared
-        slot name and the ratchet refused its own re-derivation — while the
-        whole unit suite stayed green, because nothing in it executes this
-        fragment. This control does.
-        """
+        # The step's `while IFS= read -r` loop splits on newlines, so slots must
+        # come one per line: a space-joined line arrives as one undeclared slot.
         old_doc = document()
         new_doc = document()
         old_doc["populations"]["unit-suite"]["wall"] = {
@@ -360,14 +306,8 @@ class TestTheDownOnlyRatchet(unittest.TestCase):
 
     @REQUIRES_POSIX_SHELL
     def test_derived_unit_raises_satisfy_the_real_comparator(self):
-        """The workflow boundary: the step's derivation feeds the tool.
-
-        The derived declarations are the arguments the ratchet invocation
-        receives, so the pair must compose: unit raises pass with them,
-        and a renderer raise — which the step never declares — still
-        refuses. This is the accepted-exception's scope, checked at the
-        boundary rather than taken from the tool's unit tests.
-        """
+        # Unit raises pass with the derived declarations; a renderer raise, which
+        # the step never declares, still refuses.
         root = self.temp_root("ghw-raise-compose-")
         (root / "head" / "scripts" / "ci").mkdir(parents=True)
         for name in ("compare_counters.py", "baseline.py", "counter.py", "changes_detect.py"):
@@ -386,7 +326,6 @@ class TestTheDownOnlyRatchet(unittest.TestCase):
                  "--ratchet-baselines", str(base), str(head), *derived],
                 capture_output=True, text=True, check=False)
 
-        # Both unit slots rise: the step declares both, the tool accepts.
         old_doc = document()
         new_doc = document()
         old_doc["populations"]["unit-suite"]["wall"] = {
@@ -399,9 +338,7 @@ class TestTheDownOnlyRatchet(unittest.TestCase):
         self.assertEqual(unit.returncode, 0, unit.stdout + unit.stderr)
         self.assertIn("no entry raised", unit.stdout)
 
-        # A renderer maximum rises: even with a feat: subject the step
-        # derives nothing for it, and the tool refuses — the renderer half
-        # stays strictly down-only.
+        # Even with a feat: subject the step derives nothing for a renderer raise.
         renderer = ratchet(document(impact=1.3514),
                            document(impact=1.9), CarrierFixture.MESSAGE)
         self.assertEqual(renderer.returncode, 1,
@@ -455,7 +392,6 @@ class TestMainPushRatchet(unittest.TestCase):
         self.fixture.base = self.fixture.git("rev-parse", "HEAD").stdout.strip()
 
     def _push_step(self, before=None):
-        """Start shallow at the landed tip, with a bare origin holding history."""
         fixture = self.fixture
         remote = self.root / "remote.git"
         fixture.git("clone", "--bare", str(fixture.head), str(remote))

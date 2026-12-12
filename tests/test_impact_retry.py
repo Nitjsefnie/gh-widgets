@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for impact_loc.update_loc's retry of a previously failed repo.
-
-    python3 -m unittest discover -v
-
-A clone or blame failure caches an `{"error", head}` entry. That entry
-carries no `ours`/`total`, so it contributes no row to the card, and if
-`update_loc` also SKIPS it at an unchanged head the repo stays frozen out
-until its HEAD moves or the weekly --resync re-blames everything. These
-tests pin the skip to a real count, and the behaviour that must keep
-working alongside it.
-"""
+"""Tests for impact_loc.update_loc's retry of a previously failed repo."""
 import importlib.util
 import os
 import unittest
@@ -32,12 +22,7 @@ render_impact = _load("render_impact", "src/render-impact.py")
 
 
 class TestFailedRepoIsRetried(unittest.TestCase):
-    """A cached failure is not a cached count, so it must not suppress a retry.
-
-    Without this, one transient clone or blame failure freezes a repo out
-    of the card until its default HEAD moves or the weekly `--resync`
-    re-blamed everything.
-    """
+    """A cached `{"error", head}` entry has no count, so skipping it would freeze the repo out of the card until its HEAD moves or `--resync`."""
 
     loc = getattr(render_impact, "_LOC_MODULE")
 
@@ -55,7 +40,6 @@ class TestFailedRepoIsRetried(unittest.TestCase):
         self.assertEqual([repo for repo, _t in seen], ["o/r"])
 
     def test_a_count_at_an_unchanged_head_is_still_skipped(self):
-        """The retry must not cost every healthy repo a re-clone each hour."""
         totals = {"o/r": {"branch": "main", "head": "h1"}}
         seen = self.moved_with(
             totals,
@@ -71,11 +55,7 @@ class TestFailedRepoIsRetried(unittest.TestCase):
         self.assertEqual([repo for repo, _t in seen], ["o/r"])
 
     def test_a_count_at_a_moved_head_is_blamed_again(self):
-        """The head comparison, not just the ours test, decides this skip.
-
-        Without it a repo whose default branch advanced would sit on the
-        old commit's numbers until the weekly --resync, silently.
-        """
+        # Without the head comparison a moved branch would keep stale numbers until --resync.
         totals = {"o/r": {"branch": "main", "head": "h2"}}
         seen = self.moved_with(
             totals,
@@ -83,7 +63,6 @@ class TestFailedRepoIsRetried(unittest.TestCase):
         self.assertEqual([repo for repo, _t in seen], ["o/r"])
 
     def test_a_retried_repo_replaces_its_error_with_a_count(self):
-        """End to end through blame_moved: the row comes back to the card."""
         totals = {"o/r": {"branch": "main", "head": "h1"}}
         cached = {"o/r": {"error": "clone_failed", "head": "h1"}}
         with mock.patch.dict(os.environ, {"GH_WIDGETS_IMPACT_REPO_PINS": ""}), \

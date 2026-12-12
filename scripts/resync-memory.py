@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""The steps of gitfame-resync-memory.yml: matrix axes, one measured run, the report.
-
-Each job measures one shard for one arm and repeat; a repeat's full-resync
-peak is the max over its shards. CI tooling: install.sh does not deploy it.
-"""
+"""The steps of gitfame-resync-memory.yml (CI tooling, not deployed)."""
 import argparse
 import json
 import os
@@ -36,7 +32,6 @@ def manifest_shards(pins):
 
 
 def matrix_axes(pins, builds_raw, repeats_raw):
-    """Validate the dispatch inputs once and return the matrix's three axes."""
     builds = builds_raw.split()
     if not builds:
         raise SystemExit("error: no build arm requested")
@@ -75,7 +70,7 @@ def read_cmd(pid):
 
 
 def fresh_cgroup(cg):
-    """Recreate the run's cgroup; a carried-over high-water mark is fatal, not assumed away."""
+    # A carried-over memory.peak high-water mark is fatal, not assumed away.
     try:
         os.rmdir(cg)
     except OSError:
@@ -94,17 +89,9 @@ def fresh_cgroup(cg):
 
 
 def measure(a):  # pylint: disable=too-many-locals
-    """Run a command and report the peak memory of the WHOLE process tree, two ways.
-
-    * cgroup v2 `memory.peak`: the exact high-water mark of the tree, shared
-      pages once, but with page cache and kernel memory, so an unattributable
-      over-count of anonymous RSS.
-    * a sampler summing each member's /proc/<pid>/statm RSS: attributable
-      (the `git-fame` child is isolated), but it double-counts pages the
-      `git blame` children share and misses spikes shorter than the interval.
-
-    Both are reported; neither is silently preferred.
-    """
+    # Two peaks, neither preferred. cgroup v2 memory.peak is exact but includes page cache and kernel
+    # memory. The /proc statm sampler is attributable per process, but double-counts pages shared by
+    # the `git blame` children and misses spikes shorter than the interval.
     cmd = a.cmd[1:] if a.cmd and a.cmd[0] == "--" else a.cmd
     cg = a.cgroup
     fresh_cgroup(cg)
@@ -178,7 +165,7 @@ def load_run(results, label):
 
 
 def validate(label, results, svg):
-    """Refuse a crashed run: it allocates little and would otherwise read as the winner."""
+    # A crashed run allocates little and would otherwise read as the winner.
     run = load_run(results, label)
     if run is None:
         return [f"{label}: no results"]
@@ -217,7 +204,6 @@ def shard_problems(label, run, want):
 
 
 def check_runs(results, pins, builds, repeats):
-    """Every run by (build, repeat, shard), and every reason not to believe them."""
     shards = manifest_shards(pins)
     runs, bad = {}, []
     expected = {run_label(b, r, s) for b in builds for r in repeats for s in shards}
@@ -242,7 +228,7 @@ def check_runs(results, pins, builds, repeats):
 
 
 def peaks(runs):
-    """Each peak's max over a repeat's shards; None when a shard read none."""
+    # Max over a repeat's shards; None when a shard read no cgroup peak.
     out = {}
     for (build, repeat, _shard), run in sorted(runs.items()):
         row = out.setdefault((build, repeat), [0, 0, 0])

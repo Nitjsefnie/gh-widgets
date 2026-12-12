@@ -34,8 +34,6 @@ impact_loc = getattr(render_impact, "_LOC_MODULE")
 
 
 class SiblingLoaderLifecycle(unittest.TestCase):
-    """Exercise actual donor execution in virgin, isolated interpreters."""
-
     def run_scenario(self, body, fallback=False):
         preamble = '''
             import importlib.machinery
@@ -84,7 +82,6 @@ class SiblingLoaderLifecycle(unittest.TestCase):
                     thread.join(timeout=5)
                     assert not thread.is_alive(), 'loader thread hung'
         '''
-        # Common has two siblings; exercise each independently, plus clone.
         for filename, sibling, public_name in (
                 ('ghwidgets_common.py', 'ghwidgets_cache', 'load_cache'),
                 ('ghwidgets_common.py', 'ghwidgets_journal', 'acquisition'),
@@ -231,8 +228,6 @@ class SiblingLoaderLifecycle(unittest.TestCase):
 
 
 class TestCloneLaunchCoverage(unittest.TestCase):
-    """Spawn gates and failure paths retain their lifecycle guarantees."""
-
     def setUp(self):
         self.tmp = Path(_ghw_temp.mkdtemp(prefix="ghw-clone-coverage-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -358,8 +353,6 @@ class TestCloneLaunchCoverage(unittest.TestCase):
 
 
 class TestScratchCoverage(unittest.TestCase):
-    """Scratch registration and removal errors preserve observable state."""
-
     def setUp(self):
         self.tmp = Path(_ghw_temp.mkdtemp(prefix="ghw-scratch-coverage-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -465,8 +458,6 @@ class TestScratchCoverage(unittest.TestCase):
 
 
 class TestImpactPathCoverage(unittest.TestCase):
-    """Malformed inputs and failed clones keep their explicit errors."""
-
     def setUp(self):
         self.tmp = Path(_ghw_temp.mkdtemp(prefix="ghw-impact-path-coverage-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -512,8 +503,6 @@ class TestImpactPathCoverage(unittest.TestCase):
 
 
 class TestUpdateLocCoverage(unittest.TestCase):
-    """A repository without a head preserves cache and uses the default pass."""
-
     def test_default_blame_skips_headless_repo_and_keeps_its_count(self):
         repo = "outside/removed"
         cached = {repo: {"ours": 2, "total": 5, "head": "old"}}
@@ -529,8 +518,6 @@ class TestUpdateLocCoverage(unittest.TestCase):
 
 
 class TestBoundedReaderCoverage(unittest.TestCase):
-    """A bounded capture deadline kills and reaps its actual subprocess."""
-
     def test_reader_timeout_reaps_child(self):
         children = []
         real_popen = subprocess.Popen
@@ -553,8 +540,6 @@ class TestBoundedReaderCoverage(unittest.TestCase):
 
 
 class TestImpactMethodCoverage(unittest.TestCase):
-    """Targeted and audit modes return and report their computed counts."""
-
     def test_targeted_mode_records_its_count_and_timing(self):
         repo = "outside/project"
         dest = Path("/fixture/repo")
@@ -596,8 +581,6 @@ class TestImpactMethodCoverage(unittest.TestCase):
 
 
 class TestTimingCoverage(unittest.TestCase):
-    """The opt-in timing path reports phases; the default stays silent."""
-
     def test_enabled_timing_records_and_summarizes_phases(self):
         phases = {}
         timings = []
