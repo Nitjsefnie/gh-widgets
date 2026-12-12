@@ -860,7 +860,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # No `ref:` here, unlike the other workflows: CodeQL must analyse
-          # the event's own SHA, the commit it files alerts against.
+          # the event's own SHA, which alerts are filed against.
           persist-credentials: false
 
       - name: Initialize CodeQL
@@ -868,8 +868,7 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
-          # These scripts hold a GitHub token, shell out to git, parse untrusted API responses and write
-          # files under a cache root, which the extra precision-medium queries cover.
+          # `security-extended` over `security`: these scripts hold a GitHub token, shell out to git and parse untrusted API responses.
           queries: security-extended
           config: |
             paths-ignore:

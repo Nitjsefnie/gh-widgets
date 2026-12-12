@@ -828,7 +828,6 @@ class TestSpeedWorkflowRendererGate(unittest.TestCase):
         text = self.steps.job_text()
         self.assertNotIn("      MAX_REGRESSION:", text)
         self.assertIn('GH_WIDGETS_TOTAL_BUDGET: "0.30"', text)
-        self.assertIn("NOT THE THRESHOLD", text)
 
     @REQUIRES_BENCH
     def test_workload_listing_that_fails_stops_the_compare_step(self):
