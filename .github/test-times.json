@@ -93,7 +93,8 @@
       ],
       "tests/test_install.py": [
         6.33,
-        4.11
+        4.11,
+        8.45
       ],
       "tests/test_install_python.py": [
         0.0
