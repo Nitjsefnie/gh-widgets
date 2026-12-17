@@ -15,6 +15,7 @@ from tests import _ghw_temp
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+COMPOSITES = REPO_ROOT / ".github" / "actions"
 
 
 def envelope(value, samples=6):
@@ -23,8 +24,7 @@ def envelope(value, samples=6):
     return {"min": round(value * 0.8, 6), "max": value, "n": samples}
 
 
-WORKFLOWS = Path(os.environ.get(
-    "GH_WIDGETS_WORKFLOWS", REPO_ROOT / ".github" / "workflows"))
+WORKFLOWS = Path(os.environ.get("GH_WIDGETS_WORKFLOWS", REPO_ROOT / ".github" / "workflows"))
 CODEQL_USE = re.compile(r"uses:\s*github/codeql-action/([\w-]+)@(\S+)")
 FORK_PIN = re.compile(r'FORK_PIN="git\+https://github\.com/Nitjsefnie-OSC/'
                       r'git-fame@([0-9a-f]{40})"')
@@ -49,16 +49,11 @@ def _argv_calls_with_recording_python(installs):
         stub.write_text(_ARGV_JSON_STUB)
         stub.chmod(0o755)
         record = Path(tmp) / "calls"
-        environment = dict(
-            os.environ,
-            PATH=f"{tmp}{os.pathsep}{os.environ['PATH']}",
-            RECORD=str(record))
+        environment = dict(os.environ, PATH=f"{tmp}{os.pathsep}{os.environ['PATH']}", RECORD=str(record))
         for step in installs:
-            subprocess.run(["bash", "-e", "-c", step["run"]],
-                           cwd=tmp, env=environment, check=False)
+            subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp, env=environment, check=False)
         if record.exists():
-            calls = [json.loads(line)
-                     for line in record.read_text().splitlines()]
+            calls = [json.loads(line) for line in record.read_text().splitlines()]
     return calls
 
 
@@ -112,8 +107,7 @@ class TestCheckoutCredentials(unittest.TestCase):
         for path in paths:
             document = yaml.safe_load(path.read_text(encoding="utf-8"))
             if "jobs" in document:
-                steps = [step for job in document["jobs"].values()
-                         for step in job.get("steps", [])]
+                steps = [step for job in document["jobs"].values() for step in job.get("steps", [])]
             else:
                 steps = document.get("runs", {}).get("steps", [])
             for step in steps:
@@ -139,8 +133,7 @@ class TestGitFameForkPin(unittest.TestCase):
     def test_fork_arm_matches_the_documented_pin(self):
         # The arm is the baseline for every upstream comparison; an older build
         # would measure one nobody runs.
-        documented = set(DOCUMENTED_PIN.findall(
-            (REPO_ROOT / "CLAUDE.md").read_text()))
+        documented = set(DOCUMENTED_PIN.findall((REPO_ROOT / "CLAUDE.md").read_text()))
         self.assertEqual(len(documented), 1, documented)
         arms = {(path.name, sha)
                 for path in sorted(WORKFLOWS.glob("*.yml"))
@@ -159,36 +152,26 @@ class TestSecretsScanWorkflow(unittest.TestCase):
         self.gitleaks_job = self.secrets_jobs.get("gitleaks", "")
 
     def _event_block(self, name):
-        events = list(re.finditer(r"(?m)^  ([a-z_]+):\s*$",
-                                  self.secrets_trigger))
+        events = list(re.finditer(r"(?m)^  ([a-z_]+):\s*$", self.secrets_trigger))
         names = [match.group(1) for match in events]
-        self.assertEqual(names, ["push", "pull_request", "schedule",
-                                 "workflow_dispatch"])
+        self.assertEqual(names, ["push", "pull_request", "schedule", "workflow_dispatch"])
         index = names.index(name)
-        end = events[index + 1].start() if index + 1 < len(events) else len(
-            self.secrets_trigger)
-        return (self.secrets_trigger[events[index].start():end]
-                .strip("\n").splitlines())
+        end = events[index + 1].start() if index + 1 < len(events) else len(self.secrets_trigger)
+        return self.secrets_trigger[events[index].start():end].strip("\n").splitlines()
 
     def _named_step(self, job, name):
         steps = _steps_block(job)
-        matches = [index for index, line in enumerate(steps)
-                   if line == f"      - name: {name}"]
+        matches = [index for index, line in enumerate(steps) if line == f"      - name: {name}"]
         self.assertEqual(len(matches), 1, name)
         start = matches[0]
-        end = next((index for index in range(start + 1, len(steps))
-                    if steps[index].startswith("      - ")), len(steps))
+        end = next((index for index in range(start + 1, len(steps)) if steps[index].startswith("      - ")), len(steps))
         return "\n".join(steps[start:end])
 
     def test_secrets_scan_has_the_required_events_and_unique_cron(self):
-        self.assertEqual(self._event_block("push"),
-                         ["  push:", "    branches: [main]"])
-        self.assertEqual(self._event_block("pull_request"),
-                         ["  pull_request:"])
-        self.assertEqual(self._event_block("schedule"),
-                         ["  schedule:", "    - cron: '26 5 * * *'"])
-        self.assertEqual(self._event_block("workflow_dispatch"),
-                         ["  workflow_dispatch:"])
+        self.assertEqual(self._event_block("push"), ["  push:", "    branches: [main]"])
+        self.assertEqual(self._event_block("pull_request"), ["  pull_request:"])
+        self.assertEqual(self._event_block("schedule"), ["  schedule:", "    - cron: '26 5 * * *'"])
+        self.assertEqual(self._event_block("workflow_dispatch"), ["  workflow_dispatch:"])
         all_crons = []
         for path in WORKFLOWS.glob("*.yml"):
             for line in path.read_text(encoding="utf-8").splitlines():
@@ -228,24 +211,20 @@ class TestSecretsScanWorkflow(unittest.TestCase):
                 "- 'continue-on-error': true"):
             with self.subTest(declaration=declaration):
                 self.assertRegex(declaration, CONTINUE_ON_ERROR_KEY)
-        self.assertNotRegex("# continue-on-error: true",
-                            CONTINUE_ON_ERROR_KEY)
+        self.assertNotRegex("# continue-on-error: true", CONTINUE_ON_ERROR_KEY)
 
     def test_aggregate_passes_its_head_sha_and_wait_bound_to_the_gate(self):
         tests_text = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
         aggregate = _job_blocks(tests_text)["aggregate"]
         step = self._named_step(aggregate, "Aggregate CI gates")
-        self.assertRegex(step,
-                         r"(?m)^          GH_WIDGETS_SCAN_WAIT_BOUND_S: '240'$")
+        self.assertRegex(step, r"(?m)^          GH_WIDGETS_SCAN_WAIT_BOUND_S: '240'$")
         self.assertRegex(step, r"(?m)^          GH_WIDGETS_HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}$")
-        self.assertRegex(aggregate,
-                         r"(?m)^    timeout-minutes: 5$")
+        self.assertRegex(aggregate, r"(?m)^    timeout-minutes: 5$")
         self.assertNotRegex(step, r"(?m)^\s+if:")
 
     def test_gitleaks_config_keeps_the_default_rules(self):
         text = (REPO_ROOT / ".gitleaks.toml").read_text(encoding="utf-8")
-        settings = [line.strip() for line in text.splitlines()
-                    if line.strip() and not line.lstrip().startswith("#")]
+        settings = [line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
         self.assertEqual(settings, ["[extend]", "useDefault = true"])
 
 
@@ -259,8 +238,7 @@ class TestConsolidatedCiControls(unittest.TestCase):
 
     def test_consolidated_workflow_is_needs_based(self):
         self.assertIn("name: tests", self.workflow)
-        needs = re.search(r"(?m)^    needs:\s*\[([^]]+)\]$",
-                          self.aggregate)
+        needs = re.search(r"(?m)^    needs:\s*\[([^]]+)\]$", self.aggregate)
         assert needs is not None
         self.assertEqual({name.strip() for name in needs.group(1).split(",")},
                          {"changes", "plan", "test", "report", "lint", "pyright", "pip-audit",
@@ -271,26 +249,20 @@ class TestConsolidatedCiControls(unittest.TestCase):
 
     def test_push_filter_matches_secrets_workflow(self):
         workflow = yaml.safe_load(_trigger_block(self.workflow))
-        secrets = yaml.safe_load(_trigger_block(
-            (WORKFLOWS / "secrets.yml").read_text(encoding="utf-8")))
+        secrets = yaml.safe_load(_trigger_block((WORKFLOWS / "secrets.yml").read_text(encoding="utf-8")))
         trigger_key = "on" if "on" in workflow else True
-        self.assertEqual(workflow[trigger_key]["push"],
-                         secrets[trigger_key]["push"])
+        self.assertEqual(workflow[trigger_key]["push"], secrets[trigger_key]["push"])
 
     def test_aggregate_has_no_polling_and_short_timeout(self):
         self.assertNotRegex(self.aggregate.lower(), r"\b(?:sleep|poll(?:ing)?)\b")
-        timeout = re.search(r"(?m)^    timeout-minutes:\s*(\d+)\s*$",
-                            self.aggregate)
+        timeout = re.search(r"(?m)^    timeout-minutes:\s*(\d+)\s*$", self.aggregate)
         assert timeout is not None
         self.assertLessEqual(int(timeout.group(1)), 5)
         self.assertFalse((self.scripts / "aggregate_gates.py").exists())
-        self.assertNotIn("evaluate_gates",
-                         (self.scripts / "aggregate_gate.py").read_text(
-                             encoding="utf-8"))
+        self.assertNotIn("evaluate_gates", (self.scripts / "aggregate_gate.py").read_text(encoding="utf-8"))
 
     def test_aggregate_reports_pushes_only_on_main(self):
-        condition = re.search(r"(?m)^    if:\s*\$\{\{(.*?)\}\}\s*$",
-                              self.aggregate, re.DOTALL)
+        condition = re.search(r"(?m)^    if:\s*\$\{\{(.*?)\}\}\s*$", self.aggregate, re.DOTALL)
         assert condition is not None
         normalized = " ".join(condition.group(1).split())
         self.assertEqual(normalized, "always() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || "
@@ -322,8 +294,7 @@ class TestConsolidatedCiControls(unittest.TestCase):
                 gate = match.group(1)
                 self.assertNotIn(gate, workflow_gates.values())
                 workflow_gates[job] = gate
-        self.assertEqual(set(workflow_gates.values()),
-                         set(changes_detect.GATES) - {"gate-integrity"})
+        self.assertEqual(set(workflow_gates.values()), set(changes_detect.GATES) - {"gate-integrity"})
 
     def test_schedule_crons_have_separate_unconditional_owners(self):
         trigger = _trigger_block(self.workflow)
@@ -334,15 +305,13 @@ class TestConsolidatedCiControls(unittest.TestCase):
         workflow_files = list(WORKFLOWS.glob("*.yml"))
         for filename, cron, job in owners:
             with self.subTest(filename=filename):
-                count = sum(path.read_text(encoding="utf-8").count(
-                    f"cron: '{cron}'") for path in workflow_files)
+                count = sum(path.read_text(encoding="utf-8").count(f"cron: '{cron}'") for path in workflow_files)
                 self.assertEqual(count, 1, f"{cron} occurs {count} times")
                 path = WORKFLOWS / filename
                 self.assertTrue(path.is_file(), f"missing schedule owner {filename}")
                 text = path.read_text(encoding="utf-8")
                 owner_trigger = _trigger_block(text)
-                owner_events = re.findall(
-                    r"(?m)^  ([a-z_]+):\s*$", owner_trigger)
+                owner_events = re.findall(r"(?m)^  ([a-z_]+):\s*$", owner_trigger)
                 self.assertEqual(owner_events, ["schedule", "workflow_dispatch"])
                 self.assertIn(f"cron: '{cron}'", owner_trigger)
                 self.assertIn(job, _job_blocks(text))
@@ -360,9 +329,7 @@ class TestConsolidatedCiControls(unittest.TestCase):
 
     def test_release_manifest_jobs_are_real_tests_workflow_producers(self):
         release = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
-        manifest_jobs = re.findall(
-            r"(?m)^ {12}([a-z][a-z-]*)\s+# tests\.yml, job `([a-z][a-z-]*)`",
-            release)
+        manifest_jobs = re.findall(r"(?m)^ {12}([a-z][a-z-]*)\s+# tests\.yml, job `([a-z][a-z-]*)`", release)
         self.assertTrue(manifest_jobs, "release manifest has no tests.yml jobs")
         for gate, job in manifest_jobs:
             with self.subTest(gate=gate, job=job):
@@ -375,30 +342,22 @@ class TestConsolidatedCiControls(unittest.TestCase):
         copies = (("codeql.yml", "analyze"),)
         for filename, job in copies:
             with self.subTest(filename=filename, job=job):
-                owner = _job_blocks(
-                    (WORKFLOWS / filename).read_text(encoding="utf-8"))[job]
-                self.assertEqual(_steps_block(self.jobs[job]),
-                                 _steps_block(owner))
+                owner = _job_blocks((WORKFLOWS / filename).read_text(encoding="utf-8"))[job]
+                self.assertEqual(_steps_block(self.jobs[job]), _steps_block(owner))
 
     def test_tests_concurrency_uses_per_pr_or_per_run_group(self):
-        block = re.search(r"(?ms)^concurrency:\n(.*?)(?=^jobs:)",
-                          self.workflow)
+        block = re.search(r"(?ms)^concurrency:\n(.*?)(?=^jobs:)", self.workflow)
         assert block is not None
-        group = re.search(
-            r"(?ms)^  group:\s*\$\{\{(.*?)\}\}\s*$", block.group(1))
+        group = re.search(r"(?ms)^  group:\s*\$\{\{(.*?)\}\}\s*$", block.group(1))
         assert group is not None
         self.assertEqual(" ".join(group.group(1).split()), "github.event_name == 'pull_request' && format('tests-pr-{0}', github.event.pull_request.number) || github.run_id")
 
     def test_tests_cancel_in_progress_only_for_pull_requests(self):
-        block = re.search(r"(?ms)^concurrency:\n(.*?)(?=^jobs:)",
-                          self.workflow)
+        block = re.search(r"(?ms)^concurrency:\n(.*?)(?=^jobs:)", self.workflow)
         assert block is not None
-        cancel = re.search(
-            r"(?ms)^  cancel-in-progress:\s*\$\{\{(.*?)\}\}\s*$",
-            block.group(1))
+        cancel = re.search(r"(?ms)^  cancel-in-progress:\s*\$\{\{(.*?)\}\}\s*$", block.group(1))
         assert cancel is not None
-        self.assertEqual(" ".join(cancel.group(1).split()),
-                         "github.event_name == 'pull_request'")
+        self.assertEqual(" ".join(cancel.group(1).split()), "github.event_name == 'pull_request'")
 
 
 class TestGateIntegrityWorkflow(unittest.TestCase):
@@ -414,14 +373,11 @@ class TestGateIntegrityWorkflow(unittest.TestCase):
         self.assertEqual(self.job['runs-on'], 'ubuntu-latest')
         self.assertEqual(self.job['timeout-minutes'], 5)
         self.assertIn('gates', self.jobs['aggregate']['needs'])
-        self.assertEqual(self.jobs['aggregate'].get('name', 'aggregate'),
-                         'aggregate')
+        self.assertEqual(self.jobs['aggregate'].get('name', 'aggregate'), 'aggregate')
         self.assertEqual(self.jobs['changes']['outputs']['gate-integrity'],
                          '${{ steps.detect.outputs.gate-integrity }}')
-        self.assertLess(list(self.jobs).index('actionlint'),
-                        list(self.jobs).index('gates'))
-        self.assertLess(list(self.jobs).index('gates'),
-                        list(self.jobs).index('aggregate'))
+        self.assertLess(list(self.jobs).index('actionlint'), list(self.jobs).index('gates'))
+        self.assertLess(list(self.jobs).index('gates'), list(self.jobs).index('aggregate'))
 
     def test_steps_check_markers_then_freshness_then_scopes(self):
         steps = self.job.get('steps', [])
@@ -440,8 +396,7 @@ class TestGateIntegrityWorkflow(unittest.TestCase):
         script = self.job['steps'][1]['run']
         with _ghw_temp.tempdir(prefix='ghw-markers-') as tmp:
             repo = Path(tmp)
-            subprocess.run(['git', 'init', str(repo)], check=True,
-                           capture_output=True)
+            subprocess.run(['git', 'init', str(repo)], check=True, capture_output=True)
             path = repo / 'README.md'
             cases = ('clean prose\n======== heading\n', '<<<<<<< HEAD\n',
                      '>>>>>>> branch\n', '=======\n', '<<<<<<<\n',
@@ -449,13 +404,11 @@ class TestGateIntegrityWorkflow(unittest.TestCase):
             for index, content in enumerate(cases):
                 with self.subTest(content=content):
                     path.write_text(content, encoding='utf-8')
-                    subprocess.run(['git', '-C', str(repo), 'add', 'README.md'],
-                                   check=True, capture_output=True)
+                    subprocess.run(['git', '-C', str(repo), 'add', 'README.md'], check=True, capture_output=True)
                     done = subprocess.run(
                         ['bash', '-e', '-o', 'pipefail', '-c', script],
                         cwd=repo, capture_output=True, text=True, check=False)
-                    self.assertEqual(done.returncode, 0 if index == 0 else 1,
-                                     done.stdout + done.stderr)
+                    self.assertEqual(done.returncode, 0 if index == 0 else 1, done.stdout + done.stderr)
 
     @REQUIRES_POSIX_SHELL
     def test_marker_step_propagates_git_errors(self):
@@ -470,9 +423,7 @@ class TestGateIntegrityWorkflow(unittest.TestCase):
 
 class TestDependabotActionGroups(unittest.TestCase):
     def test_github_actions_has_distinct_version_and_security_groups(self):
-        document = yaml.safe_load(
-            (REPO_ROOT / ".github" / "dependabot.yml").read_text(
-                encoding="utf-8"))
+        document = yaml.safe_load((REPO_ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
         actions = next(update for update in document["updates"]
                        if update["package-ecosystem"] == "github-actions")
         groups = actions["groups"]
@@ -484,6 +435,7 @@ class TestDependabotActionGroups(unittest.TestCase):
         self.assertEqual(groups["github-actions-security"]["patterns"], ["*"])
         # No labels: the fleet's convention, and a label has to exist first.
         self.assertEqual([update for update in document["updates"] if "labels" in update], [])
+        self.assertEqual(actions["directories"], ["/", "/.github/actions/*"])
 
 
 class TestMeasuredCellName(unittest.TestCase):
@@ -519,10 +471,7 @@ class TestClaimWorkflowShape(unittest.TestCase):
         self.assertNotIn("github.event.issue.state", condition)
 
     def test_permissions_are_job_scoped(self):
-        self.assertEqual(self.job.get("permissions"), {
-            "issues": "write",
-            "pull-requests": "write",
-        })
+        self.assertEqual(self.job.get("permissions"), {"issues": "write", "pull-requests": "write"})
         self.assertNotIn("permissions", self.workflow)
 
     def test_concurrency_queues_claims_without_cancelling_them(self):
@@ -552,13 +501,8 @@ class TestScorecardWorkflow(unittest.TestCase):
                         if key == "on" or key is True]
         self.assertEqual(len(trigger_keys), 1)
         trigger_key = trigger_keys[0]
-        self.assertEqual(set(self.workflow), {
-            "name", trigger_key, "permissions", "concurrency", "jobs",
-        })
-        self.assertEqual(self.workflow[trigger_key], {
-            "schedule": [{"cron": "23 2 * * 6"}],
-            "workflow_dispatch": None,
-        })
+        self.assertEqual(set(self.workflow), {"name", trigger_key, "permissions", "concurrency", "jobs"})
+        self.assertEqual(self.workflow[trigger_key], {"schedule": [{"cron": "23 2 * * 6"}], "workflow_dispatch": None})
 
     def test_guard_skips_forks_and_non_default_branches(self):
         condition = " ".join(self.job.get("if", "").split())
@@ -574,10 +518,7 @@ class TestScorecardWorkflow(unittest.TestCase):
             "cancel-in-progress": True,
         })
         self.assertEqual(set(self.workflow.get("jobs", {})), {"analysis"})
-        self.assertEqual(set(self.job), {
-            "name", "if", "runs-on", "timeout-minutes", "permissions",
-            "steps",
-        })
+        self.assertEqual(set(self.job), {"name", "if", "runs-on", "timeout-minutes", "permissions", "steps"})
         self.assertEqual(self.job.get("name"), "Scorecard analysis")
         self.assertEqual(self.job.get("runs-on"), "ubuntu-latest")
         self.assertEqual(self.job.get("timeout-minutes"), 15)
@@ -653,11 +594,6 @@ class TestRatchetPushWorkflow(unittest.TestCase):
         self.assertEqual(listing["env"]["GH_WIDGETS_RUN_ID"],
                          "${{ github.event.workflow_run.id }}")
 
-        downloads = [step for step in self.steps
-                     if step.get("uses", "").startswith(
-                         "actions/download-artifact@")]
-        self.assertEqual(len(downloads), 1)
-
     @REQUIRES_POSIX_SHELL
     def test_artifact_listing_executes_the_paginated_nonexpired_lookup(self):
         listing = self._step("List the triggering run's artifacts")
@@ -695,10 +631,9 @@ class TestRatchetPushWorkflow(unittest.TestCase):
             ".artifacts[] | select(.expired != true) | .name",
         ])
 
-    def test_privileged_job_checks_out_and_runs_no_repository_code(self):
-        self.assertFalse(any(step.get("uses", "").startswith("actions/checkout@") for step in self.steps))
-        self.assertEqual([step["uses"].split("@", maxsplit=1)[0] for step in self.steps if "uses" in step],
-                         ["actions/download-artifact"])
+    def test_privileged_job_checks_out_nothing_and_runs_only_the_download_composite(self):
+        # $/ reads the composite at the commit this workflow runs, main's under workflow_run.
+        self.assertEqual([step["uses"] for step in self.steps if "uses" in step], ["$/.github/actions/artifact-download"])
         for step in self.steps:
             run = step.get("run", "")
             self.assertNotIn("scripts/ci/", run)
@@ -805,12 +740,7 @@ class TestRatchetPushWorkflow(unittest.TestCase):
                 "esac\n", encoding="utf-8")
             stub.chmod(0o755)
             summary = root / "summary.md"
-            script = "\n".join((
-                "set -euo pipefail",
-                'repo="ratchet-repo"',
-                'fetched="' + "a" * 40 + '"',
-                fragment,
-            ))
+            script = "\n".join(("set -euo pipefail", 'repo="ratchet-repo"', 'fetched="' + "a" * 40 + '"', fragment))
             environment = dict(
                 os.environ,
                 PATH=f"{binary}{os.pathsep}{os.environ['PATH']}",
@@ -992,7 +922,7 @@ class TestActionFamiliesShareOneRef(unittest.TestCase):
 
     def test_every_action_family_shares_one_ref(self):
         refs = {}
-        for path in sorted(WORKFLOWS.glob("*.yml")):
+        for path in sorted([*WORKFLOWS.glob("*.yml"), *COMPOSITES.glob("*/action.yml")]):
             for action, ref in self.USES.findall(path.read_text()):
                 if action.startswith("./"):
                     continue

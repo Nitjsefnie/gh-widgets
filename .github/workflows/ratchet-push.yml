@@ -16,7 +16,8 @@ name: ratchet push
 # a successful push run on main from this repository, downloads only this
 # repository's artifact from that run, checks the artifact against fetched
 # main data inline, and authenticates the push with the deploy key rather than
-# the job token. It checks out no repository and runs no repository code.
+# the job token. It checks out no repository, and its only repository code is
+# the artifact-download composite, read through $/ from main's commit.
 on:
   workflow_run:  # zizmor: ignore[dangerous-triggers]
     workflows: [tests]
@@ -69,7 +70,7 @@ jobs:
 
       - name: Download the triggering run's ratchet artifact
         if: steps.artifact.outputs.present == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: $/.github/actions/artifact-download
         with:
           name: ratchet-push
           path: ${{ runner.temp }}/ratchet-data
