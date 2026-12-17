@@ -55,7 +55,8 @@
       "tests/test_e2e_bench.py": [
         18.82,
         25.43,
-        13.37
+        13.37,
+        32.53
       ],
       "tests/test_extra_orgs.py": [
         0.03
@@ -80,7 +81,8 @@
       ],
       "tests/test_impact_loc_coverage.py": [
         10.07,
-        7.48
+        7.48,
+        13.84
       ],
       "tests/test_impact_quoted_paths.py": [
         0.0
@@ -156,7 +158,8 @@
       ],
       "tests/test_speed_seeding.py": [
         3.74,
-        2.66
+        2.66,
+        4.89
       ],
       "tests/test_speed_text.py": [
         0.05
@@ -772,7 +775,8 @@
         9.38,
         11.85,
         6.96,
-        14.83
+        14.83,
+        3.99
       ],
       "tests/test_impact_loc_coverage.py": [
         12.38,
