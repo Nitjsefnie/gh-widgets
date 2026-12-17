@@ -23,7 +23,7 @@ updates:
   # entry is not optional: without Dependabot a SHA pin is simply frozen
   # forever. It rewrites both the SHA and the comment.
   - package-ecosystem: github-actions
-    directory: "/"
+    directories: ["/", "/.github/actions/*"]
     schedule:
       interval: weekly
       day: wednesday

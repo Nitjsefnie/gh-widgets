@@ -223,7 +223,7 @@ git ls-files -co --exclude-standard '*.py' | xargs pylint        # lint
 git ls-files -co --exclude-standard '*.py' | xargs pycodestyle   # lint
 pyright                                                          # types
 pip-audit -r requirements/dev.txt -r requirements/test.txt       # audit
-actionlint .github/workflows/*.yml && zizmor .github/workflows/  # actionlint
+actionlint .github/workflows/*.yml && zizmor .github/workflows/ .github/actions/  # actionlint
 ```
 
 **THOSE COMMANDS ARE NOT WHAT DECIDES WHETHER A CHANGE IS MERGEABLE.**
