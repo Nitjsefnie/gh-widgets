@@ -198,6 +198,9 @@
       "tests/test_aggregate_gate.py": [
         0.02
       ],
+      "tests/test_artifact_retry.py": [
+        0.61
+      ],
       "tests/test_atomic_write.py": [
         0.01
       ],
@@ -377,6 +380,9 @@
       "tests/test_aggregate_gate.py": [
         0.09
       ],
+      "tests/test_artifact_retry.py": [
+        0.52
+      ],
       "tests/test_atomic_write.py": [
         0.01
       ],
@@ -545,6 +551,9 @@
       "tests/test_aggregate_gate.py": [
         0.08
       ],
+      "tests/test_artifact_retry.py": [
+        0.48
+      ],
       "tests/test_atomic_write.py": [
         0.01
       ],
@@ -711,6 +720,9 @@
       ],
       "tests/test_aggregate_gate.py": [
         0.18
+      ],
+      "tests/test_artifact_retry.py": [
+        0.66
       ],
       "tests/test_atomic_write.py": [
         0.03
@@ -893,6 +905,9 @@
       ],
       "tests/test_aggregate_gate.py": [
         0.12
+      ],
+      "tests/test_artifact_retry.py": [
+        0.36
       ],
       "tests/test_atomic_write.py": [
         0.03
