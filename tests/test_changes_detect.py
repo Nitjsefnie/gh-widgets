@@ -231,8 +231,8 @@ class ClassificationTests(unittest.TestCase):
                 self.assertEqual(set(result.values()), {"run"})
 
     def test_workflow_change_runs_code_gates_and_actionlint(self):
-        result = cd.classify({".github/workflows/tests.yml"})
-        self.assertEqual(set(result.values()), {"run"})
+        for path in (".github/workflows/tests.yml", ".github/actions/artifact-upload/action.yml"):
+            self.assertEqual(set(cd.classify({path}).values()), {"run"})
         manifest_result = cd.classify({"requirements/zizmor.txt"})
         self.assertEqual(manifest_result["actionlint"], "run")
 

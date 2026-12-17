@@ -80,6 +80,11 @@
 !/.github/workflows/
 /.github/workflows/*
 !/.github/workflows/*.yml
+!/.github/actions/
+/.github/actions/*
+!/.github/actions/*/
+/.github/actions/*/*
+!/.github/actions/*/action.yml
 
 # ---- docs/ — design docs and specs -----------------------------------------
 !/docs/
