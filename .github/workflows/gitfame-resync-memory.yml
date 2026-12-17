@@ -131,7 +131,7 @@ jobs:
             --builds "$GH_WIDGETS_BUILDS" --repeats "$GH_WIDGETS_REPEATS" >> "$GITHUB_OUTPUT"
 
       - name: Upload the manifest
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: $/.github/actions/artifact-upload
         with:
           name: gitfame-resync-memory-pins
           path: /tmp/pins.json
@@ -193,7 +193,7 @@ jobs:
           # meaningless: a serial-blame build would be a different workload.
           "/tmp/venv-$GH_WIDGETS_BUILD/bin/git-fame" --help | grep -q -- '--jobs'
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: $/.github/actions/artifact-download
         with:
           name: gitfame-resync-memory-pins
           path: /tmp
@@ -267,7 +267,7 @@ jobs:
 
       - name: Upload the run's results
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: $/.github/actions/artifact-upload
         with:
           name: gitfame-resync-memory-run-${{ matrix.build }}-r${{ matrix.repeat }}-s${{ matrix.shard }}
           path: /tmp/results/
@@ -287,12 +287,12 @@ jobs:
         with:
           python-version: "3.15"
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: $/.github/actions/artifact-download
         with:
           name: gitfame-resync-memory-pins
           path: /tmp
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: $/.github/actions/artifact-download
         with:
           pattern: gitfame-resync-memory-run-*
           merge-multiple: true

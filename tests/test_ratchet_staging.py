@@ -35,7 +35,9 @@ def upload_namespace(documents):
         names = {}
         for job_id, job in document["jobs"].items():
             for step in job.get("steps", []):
-                if step.get("uses", "").split("@")[0] != "actions/upload-artifact":
+                # A retry attempt re-uploads its first attempt's artifact.
+                if step.get("uses", "").split("@")[0] not in {"actions/upload-artifact", "$/.github/actions/artifact-upload"} \
+                        or ".outcome == 'failure'" in step.get("if", ""):
                     continue
                 name = step.get("with", {}).get("name", "artifact")
                 location = (filename, job_id, step.get("name"))
