@@ -252,9 +252,9 @@ def _read_bounded_stdout_posix(proc, output, limit, deadline, cmd, timeout):
 def _run_bounded(cmd, *, cwd=None, timeout=600):
     limit = _git_output_cap_bytes()
     program = 'git-fame' if cmd == FAME_CMD else Path(cmd[0]).name
-    with common.timing.track('process', program), \
+    with common.timing.track('process', program), tempfile.TemporaryFile() as errors, \
             subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL,
+                             stderr=errors,
                              start_new_session=os.name == "posix") as proc:
         output = bytearray()
         deadline = time.monotonic() + timeout
@@ -293,7 +293,10 @@ def _run_bounded(cmd, *, cwd=None, timeout=600):
                 raise read_errors[0]
             if overflow.is_set():
                 raise RuntimeError(f"{cmd[0]} output exceeded {limit}-byte cap")
-        return subprocess.CompletedProcess(cmd, proc.returncode, bytes(output))
+        errors.seek(0)
+        # git grep reports an unreadable object only on stderr and exits 0, silently dropping the file.
+        failed = any(line.startswith((b"error: ", b"fatal: ")) for line in errors)
+        return subprocess.CompletedProcess(cmd, 128 if failed else proc.returncode, bytes(output))
 
 
 def git_out(dest, *args):
@@ -495,8 +498,7 @@ def print_method_comparison():
 
 
 def update_loc(candidate_repos, totals, cached_ourloc, resync, emails, *, blame_fn=None):
-    if blame_fn is None:
-        blame_fn = blame_moved
+    blame_fn = blame_fn or blame_moved
     ourloc = dict(cached_ourloc)
     pins = load_repo_pins()
     shard = impact_pins.selected_shard(pins)
@@ -531,10 +533,8 @@ def update_loc(candidate_repos, totals, cached_ourloc, resync, emails, *, blame_
 
 
 def blame_moved(moved, ourloc, emails, *, prefetch_fn=None, count_fn=None):  # pylint: disable=too-many-locals
-    if prefetch_fn is None:
-        prefetch_fn = prefetched_clones
-    if count_fn is None:
-        count_fn = counts_for
+    prefetch_fn = prefetch_fn or prefetched_clones
+    count_fn = count_fn or counts_for
     install_scratch_signal_handlers()
     scavenge_scratch_dirs()
     n = len(moved)
@@ -543,7 +543,7 @@ def blame_moved(moved, ourloc, emails, *, prefetch_fn=None, count_fn=None):  # p
         try:
             if err is not None:
                 raise err
-            ours, total = count_fn(repo, tmp, emails, clone_s=clone_s, wait_s=wait_s)
+            ours, total = impact_clone.recount_on_failure(t, count_fn, repo, tmp, emails, clone_s=clone_s, wait_s=wait_s)
             ourloc[repo] = {"ours": ours, "total": total,
                             "branch": t["branch"], "head": t["head"]}
             print(f"loc [{i}/{n}] ours {ours:>7,} / {total:>8,} ({ours / total * 100 if total else 0:4.1f}%)  {repo}", flush=True)

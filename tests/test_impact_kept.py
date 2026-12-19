@@ -50,20 +50,20 @@ class KeptCopies(unittest.TestCase):
         # The pin predates the tip's binary rule and its .mailmap, so each must be read from the counted commit.
         self.pin = commit(self.src, "old@example.com", {"old.txt": b"o\n"})
         self.tip = commit(self.src, "them@example.com", {".gitattributes": b"zero.dat diff\nbin.txt binary\n", ".mailmap": b"Us <us@example.com> <old@example.com>\n"})
-        self.kept = self.tmp / "kept" / "outside__project.git"
+        self.kept, self.commands = self.tmp / "kept" / "outside__project.git", []
         env = {"GH_WIDGETS_CLONE_SOURCE_DIR": str(self.src.parent), "GH_WIDGETS_IMPACT_CLONE_DIR": str(self.kept.parent)}
         self.enterContext(mock.patch.dict(os.environ, env))
         self.enterContext(mock.patch.object(impact_loc, "BLAME_METHOD", "targeted"))
 
     def run_pass(self, head, cached=None, resync=False, pin=""):
-        commands, real = [], getattr(impact_clone, "_run_clone_command")
+        self.commands, real = [], getattr(impact_clone, "_run_clone_command")
         (manifest := self.tmp / "pins.json").write_text(json.dumps({REPO: {"head": pin, "branch": "main"}}), encoding="utf-8")
         totals = {REPO: {"branch": "main", "head": head, "issues": 0, "merged_prs": 1}}
         # Every clone, fetch and HEAD update runs under the clone deadline and process registry.
-        with mock.patch.object(impact_clone, "_run_clone_command", side_effect=lambda cmd, timeout: self.assertEqual(timeout, 300) or commands.append(cmd) or real(cmd, timeout)), \
+        with mock.patch.object(impact_clone, "_run_clone_command", side_effect=lambda cmd, timeout: self.assertEqual(timeout, 300) or self.commands.append(cmd) or real(cmd, timeout)), \
                 mock.patch.dict(os.environ, {"GH_WIDGETS_IMPACT_REPO_PINS": str(manifest) if pin else ""}), contextlib.redirect_stdout(io.StringIO()):
             entry = impact_loc.update_loc({REPO}, totals, cached or {}, resync, US)[REPO]
-        return (entry.get("ours"), entry.get("total")), [cmd for cmd in commands if "clone" in cmd]
+        return (entry.get("ours"), entry.get("total")), [cmd for cmd in self.commands if "clone" in cmd]
 
     def kept_head(self):
         return _git(self.kept, "rev-parse", "HEAD").strip()
@@ -90,15 +90,24 @@ class KeptCopies(unittest.TestCase):
 
     def test_a_moved_source_is_fetched_without_a_clone_and_only_its_commit_arrives(self):
         counts, clones = self.run_pass(self.tip)
-        self.assertEqual((counts, len(clones), _git(self.kept, "config", "gc.auto"), _git(self.kept, "config", "maintenance.auto")), ((5, 11), 1, "0\n", "false\n"))
-        _git(self.kept, "config", "fetch.unpackLimit", "1")  # keeps what arrives as one countable pack
+        settings = [_git(self.kept, "config", key).strip() for key in ("gc.auto", "maintenance.auto", "fetch.unpackLimit")]
+        self.assertEqual((counts, len(clones), settings), ((5, 11), 1, ["0", "false", "1"]))
         before, head = self.packed_objects(), commit(self.src, "us@example.com", {"more.txt": b"m\n"})
         cached = {REPO: {"ours": 5, "total": 11, "branch": "main", "head": self.tip}}
         self.assertEqual((self.run_pass(head, cached), self.kept_head()), (((6, 12), []), head))
+        self.assertTrue(any("fetch" in cmd for cmd in self.commands))  # under the clone deadline and signal cleanup
         # The commit, its tree and blob, and at most a delta base completing the thin pack: not the 19-object history.
         self.assertLessEqual(self.packed_objects() - before, 4)
         counts, clones = self.run_pass(head, cached, resync=True)
         self.assertEqual((counts, len(clones), self.kept_head()), ((6, 12), 1, head))
+        # A loose object emptied by a crash before writeback fails the count, which clones the copy afresh at once.
+        head = commit(self.src, "us@example.com", {"last.txt": b"l\n"})
+        _git(self.kept, "-c", "fetch.unpackLimit=100", "fetch", "-q", str(self.src), "+refs/heads/main:refs/heads/main")
+        blob = _git(self.src, "rev-parse", "HEAD:last.txt").strip()
+        (loose := self.kept / "objects" / blob[:2] / blob[2:]).chmod(0o644)
+        loose.write_bytes(b"")
+        counts, clones = self.run_pass(head, cached)
+        self.assertEqual((counts, len(clones), self.kept_head()), ((7, 13), 1, head))
 
     def test_an_untrusted_copy_is_replaced_by_a_fresh_clone_in_the_same_run(self):
         self.run_pass(self.tip)
@@ -129,6 +138,11 @@ class KeptCopies(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GH_WIDGETS_IMPACT_CLONE_BUDGET_MB": str(2048 / 1024 / 1024)}), held_lock(root / "o__c.git"):
             impact_clone.evict_kept_copies({"o/b", "o/c", "o/d"})
         self.assertEqual(sorted(path.name for path in root.glob("*.git")), ["o__c.git", "o__d.git"])
+        # A copy that will not go is logged and kept, and the pass's counts still return.
+        with mock.patch.dict(os.environ, {"GH_WIDGETS_IMPACT_CLONE_BUDGET_MB": "0"}), contextlib.redirect_stdout(io.StringIO()) as log, \
+                mock.patch.object(impact_clone.os, "rename", side_effect=PermissionError("in use")):
+            impact_clone.evict_kept_copies(set())
+        self.assertEqual((len(list(root.glob("*.git"))), log.getvalue().count("could not evict")), (2, 2))
 
     def test_a_git_without_attr_source_is_refused(self):
         impact_clone.require_attr_source.cache_clear()
