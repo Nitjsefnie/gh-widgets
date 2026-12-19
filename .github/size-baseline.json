@@ -1,6 +1,6 @@
 {
   "trees": {
-    "tests/": 23508
+    "tests/": 23505
   },
   "schema_version": 1,
   "baseline": {
@@ -9,7 +9,7 @@
     "scripts/ci/compare_counters.py": 850,
     "scripts/ci/counter.py": 644,
     "src/ghwidgets_common.py": 834,
-    "src/impact_loc.py": 560,
+    "src/impact_loc.py": 559,
     "src/render-impact.py": 619,
     "src/render.py": 841,
     "tests/test_aggregate_gate.py": 1193,
@@ -20,11 +20,11 @@
     "tests/test_compare_counters.py": 525,
     "tests/test_counter.py": 678,
     "tests/test_data.py": 866,
-    "tests/test_e2e_bench.py": 595,
-    "tests/test_impact.py": 971,
-    "tests/test_impact_loc.py": 958,
-    "tests/test_impact_loc_coverage.py": 629,
-    "tests/test_popularity.py": 588,
+    "tests/test_e2e_bench.py": 568,
+    "tests/test_impact.py": 903,
+    "tests/test_impact_loc.py": 903,
+    "tests/test_impact_loc_coverage.py": 615,
+    "tests/test_popularity.py": 579,
     "tests/test_release_workflow.py": 1163,
     "tests/test_render.py": 1172,
     "tests/test_responsiveness.py": 801,
