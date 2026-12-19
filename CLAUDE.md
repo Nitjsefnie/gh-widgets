@@ -161,12 +161,18 @@ runs cloned 22 distinct repos, and a measured run downloaded about 760 MiB for
 unmeasured. Every copy is cloned with `gc.auto=0`, `maintenance.auto=false` and
 `fetch.unpackLimit=1`, so no git process outlives a render and every fetch lands
 in a pack, which git fsyncs, rather than in loose objects, which it does not; the
-weekly resync's replacement bounds pack growth. Any git `error:` or `fatal:` line
-fails a count, because `git grep` reports an unreadable object only that way and
-still exits 0; a kept copy whose count fails is cloned afresh once in the same
-run and counted again. An `OSError` while evicting a copy is logged and the copy
-kept, so the pass's counts are still written. With the variable unset or empty (the audit workflows), every
-clone is scratch, removed after counting. Counting a bare copy reads
+weekly resync's replacement bounds pack growth. An `error:` or `fatal:` line from
+a counting git command fails the count, because `git grep` reports an unreadable
+object only that way and still exits 0; the commands run with `LC_MESSAGES=C`
+(and `LC_ALL` and `LANGUAGE` removed) so git never translates those prefixes.
+The rule does not reach git-fame's internal blame: git-fame folds blame errors
+into its own output and exits 0, so under `fame` an unreadable blob that only
+history holds still undercounts, while `targeted` (the default) and `both`
+catch it. A kept copy whose count fails is cloned afresh once in the same run
+and counted again; a second failure is handled like any failed count. An
+`OSError` while evicting a copy is logged and the copy kept, so the pass's
+counts are still written. With the variable unset or empty (the audit
+workflows), every clone is scratch, removed after counting. Counting a bare copy reads
 `.gitattributes` and `.mailmap` from the counted commit
 (`git --attr-source=HEAD`, HEAD detached there), so it needs git 2.41 or newer
 and refuses to run on an older git.
