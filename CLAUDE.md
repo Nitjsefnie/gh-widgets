@@ -154,12 +154,18 @@ hourly and weekly units overlap, the one that finds a copy locked clones that
 repo to scratch and leaves the copy alone. `--resync` clones every counted repo
 afresh and replaces its copy. After each pass `GH_WIDGETS_IMPACT_CLONE_BUDGET_MB`
 bounds the directory, evicting copies of repos no longer counted first, then the
-least recently used, never a locked one. Its default of 4096 MiB holds a day's
-moved set with room to spare: one day of this deployment's hourly runs cloned
-22 distinct repos, and a measured run fetched about 760 MiB for 7 of them, about
-110 MiB each. Every copy is cloned with `gc.auto=0` and `maintenance.auto=false`,
-so no git process outlives a render; the weekly resync's replacement bounds
-pack growth. With the variable unset or empty (the audit workflows), every
+least recently used, never a locked one. Its default of 4096 MiB rests on
+download sizes, not on measured copies: one day of this deployment's hourly
+runs cloned 22 distinct repos, and a measured run downloaded about 760 MiB for
+7 of them, about 110 MiB each. The kept directory's real on-disk footprint is
+unmeasured. Every copy is cloned with `gc.auto=0`, `maintenance.auto=false` and
+`fetch.unpackLimit=1`, so no git process outlives a render and every fetch lands
+in a pack, which git fsyncs, rather than in loose objects, which it does not; the
+weekly resync's replacement bounds pack growth. Any git `error:` or `fatal:` line
+fails a count, because `git grep` reports an unreadable object only that way and
+still exits 0; a kept copy whose count fails is cloned afresh once in the same
+run and counted again. An `OSError` while evicting a copy is logged and the copy
+kept, so the pass's counts are still written. With the variable unset or empty (the audit workflows), every
 clone is scratch, removed after counting. Counting a bare copy reads
 `.gitattributes` and `.mailmap` from the counted commit
 (`git --attr-source=HEAD`, HEAD detached there), so it needs git 2.41 or newer
@@ -484,8 +490,8 @@ everything, so it takes far longer than an incremental run.
 > as production's, or as a magnitude at all: it is the wall of a shared CI
 > runner measuring a different program.
 
-> **`GH_WIDGETS_CLONE_LOOKAHEAD` (default 3)** — how many repos are cloned ahead of the
-> blame consuming them. Clone waits on the network, blame saturates the CPUs,
+> **`GH_WIDGETS_CLONE_LOOKAHEAD` (default 3)** — how many repos are claimed and fetched
+> or cloned ahead of the blame consuming them. Clone waits on the network, blame saturates the CPUs,
 > so the overlap is close to free: measured runs hide 125.4s of 159.0s
 > clone against 60s hidden at depth 1, an indicative wall observation
 > on a runner this variable. What the setting actually trades is load-invariant
