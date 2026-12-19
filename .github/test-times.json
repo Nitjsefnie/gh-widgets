@@ -12,6 +12,9 @@
       "tests/test_aggregate_gate.py": [
         0.05
       ],
+      "tests/test_artifact_retry.py": [
+        0.27
+      ],
       "tests/test_atomic_write.py": [
         0.01
       ],
@@ -74,6 +77,9 @@
       ],
       "tests/test_impact_fallback.py": [
         0.03
+      ],
+      "tests/test_impact_kept.py": [
+        8.2
       ],
       "tests/test_impact_loc.py": [
         5.08,
@@ -262,6 +268,9 @@
       "tests/test_impact_fallback.py": [
         0.05
       ],
+      "tests/test_impact_kept.py": [
+        6.05
+      ],
       "tests/test_impact_loc.py": [
         4.9,
         6.5,
@@ -437,6 +446,9 @@
       "tests/test_impact_fallback.py": [
         0.03
       ],
+      "tests/test_impact_kept.py": [
+        2.24
+      ],
       "tests/test_impact_loc.py": [
         3.7
       ],
@@ -508,7 +520,8 @@
       ],
       "tests/test_speed_ratchet.py": [
         6.58,
-        10.27
+        10.27,
+        13.29
       ],
       "tests/test_speed_seeding.py": [
         2.21,
@@ -608,6 +621,9 @@
       ],
       "tests/test_impact_fallback.py": [
         0.03
+      ],
+      "tests/test_impact_kept.py": [
+        3.45
       ],
       "tests/test_impact_loc.py": [
         3.39
@@ -782,6 +798,9 @@
       ],
       "tests/test_impact_fallback.py": [
         0.14
+      ],
+      "tests/test_impact_kept.py": [
+        33.93
       ],
       "tests/test_impact_loc.py": [
         9.38,
@@ -969,6 +988,9 @@
       ],
       "tests/test_impact_fallback.py": [
         0.11
+      ],
+      "tests/test_impact_kept.py": [
+        33.36
       ],
       "tests/test_impact_loc.py": [
         10.87,
