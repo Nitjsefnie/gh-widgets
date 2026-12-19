@@ -60,10 +60,11 @@ Then add the nginx snippet from `examples/nginx.conf` (CORS + cache-control).
 
 ### Why `install.sh` rather than `cp`
 
-`install.sh` stages an eleven-file deployment set: the five renderer entry
-points, `src/render-impact.py`'s `src/impact_loc.py` sibling and its `src/impact_clone.py`
-dependency, their shared `src/ghwidgets_common.py` runtime dependency and its
-`src/ghwidgets_cache.py` and `src/ghwidgets_journal.py` siblings, and the separately
+`install.sh` stages a fourteen-file deployment set: `scripts/run-gh-widgets.sh`, the five
+renderer entry points, `src/render-impact.py`'s `src/impact_loc.py` sibling and its
+`src/impact_clone.py` and `src/impact_pins.py` dependencies, their shared
+`src/ghwidgets_common.py` runtime dependency and its `src/ghwidgets_cache.py`,
+`src/ghwidgets_journal.py` and `src/ghwidgets_share.py` siblings, and the separately
 installed `ghwidgets_data.py` public API for pinned consumers.
 The renderers assert `src/ghwidgets_common.py`'s `COMMON_VERSION` on startup;
 they do not import `ghwidgets_data.py`. The installer moves the complete set

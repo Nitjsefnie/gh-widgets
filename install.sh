@@ -141,6 +141,7 @@ set -- \
     "src/ghwidgets_journal.py:ghwidgets_journal.py" \
     "src/ghwidgets_share.py:ghwidgets_share.py" \
     "src/impact_clone.py:impact_clone.py" \
+    "src/impact_pins.py:impact_pins.py" \
     "ghwidgets_data.py:ghwidgets_data.py"
 
 # Verify every source exists BEFORE touching the destination, so a missing
@@ -197,7 +198,7 @@ for dst in render-gh-widgets.py render-impact.py render-responsiveness.py render
 done
 if ! PYTHONDONTWRITEBYTECODE=1 \
         PYTHONPATH="$DEST${PYTHONPATH:+:$PYTHONPATH}" \
-        python3 -c 'import ghwidgets_data, ghwidgets_cache, ghwidgets_journal, ghwidgets_share, impact_clone' \
+        python3 -c 'import ghwidgets_data, ghwidgets_cache, ghwidgets_journal, ghwidgets_share, impact_clone, impact_pins' \
         >/dev/null 2>&1; then
     echo "install.sh: a shared module failed to import after install" >&2
     exit 1
@@ -331,7 +332,7 @@ for u in gh-widgets.service gh-widgets-resync.service; do
         fi
     done
     if ! PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$DEST${PYTHONPATH:+:$PYTHONPATH}" \
-            "$py" -c 'import ghwidgets_data, ghwidgets_cache, ghwidgets_journal, ghwidgets_share, impact_clone' \
+            "$py" -c 'import ghwidgets_data, ghwidgets_cache, ghwidgets_journal, ghwidgets_share, impact_clone, impact_pins' \
             >/dev/null 2>&1; then
         echo "install.sh: a shared module failed to import on $u's $py" >&2
         exit 1

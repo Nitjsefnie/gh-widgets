@@ -31,7 +31,7 @@ impact_loc = getattr(render_impact, "_LOC_MODULE")
 class CloneModuleExports(unittest.TestCase):
     def test_clone_names_are_reexports_of_impact_clone(self):
         for name in (
-                "load_repo_pins", "checkout_pin", "clone_repo",
+                "checkout_pin", "clone_repo",
                 "clone_lookahead", "register_scratch_dir",
                 "remove_scratch_dir", "install_scratch_signal_handlers",
                 "scavenge_scratch_dirs", "prefetched_clones"):

@@ -18,17 +18,17 @@ Read `units/*.service` for the env and the reasoning —
 do not re-derive it here, and do not edit `/etc/systemd/system` by hand.
 
 **Deploy with `/root/gh-widgets/install.sh` — never `cp`, never a hand-edited
-unit.** Bare, it installs a thirteen-file deployment set to `/usr/local/bin`
+unit.** Bare, it installs a fourteen-file deployment set to `/usr/local/bin`
 (`render.py` → `render-gh-widgets.py`, `render-impact.py`, `impact_loc.py`,
 `render-responsiveness.py`, `ghwidgets_common.py`, `ghwidgets_cache.py`,
-`ghwidgets_journal.py`, `ghwidgets_share.py`, `impact_clone.py`, `ghwidgets_data.py`,
-`render-stars.py`, `render-popularity.py`, `run-gh-widgets.sh`).
+`ghwidgets_journal.py`, `ghwidgets_share.py`, `impact_clone.py`, `impact_pins.py`,
+`ghwidgets_data.py`, `render-stars.py`, `render-popularity.py`, `run-gh-widgets.sh`).
 Sources live under `src/` except the root public `ghwidgets_data.py` and
 `scripts/run-gh-widgets.sh`;
 installed filenames stay flat. The renderers
 load `ghwidgets_common.py` and assert its `COMMON_VERSION` at startup; that
 module imports the adjacent cache and journal modules, and `impact_loc.py`
-imports the adjacent clone module. `ghwidgets_data.py` is installed alongside
+imports the adjacent clone and pin-manifest modules. `ghwidgets_data.py` is installed alongside
 as the separate public API for pinned consumers; the renderers do not import
 it. A partial deployment missing one of these runtime modules refuses to run,
 deliberately preventing rendering from stale code. `install.sh --units`
