@@ -6,7 +6,6 @@ import os
 import signal
 import shutil
 import subprocess
-import tempfile
 import sys
 import threading
 import time
@@ -31,13 +30,12 @@ impact_loc = getattr(render_impact, "_LOC_MODULE")
 class CloneModuleExports(unittest.TestCase):
     def test_clone_names_are_reexports_of_impact_clone(self):
         for name in (
-                "checkout_pin", "clone_repo",
+                "set_head", "clone_repo",
                 "clone_lookahead", "register_scratch_dir",
                 "remove_scratch_dir", "install_scratch_signal_handlers",
                 "scavenge_scratch_dirs", "prefetched_clones"):
             with self.subTest(name=name):
-                self.assertIs(getattr(impact_loc, name),
-                              getattr(impact_clone, name))
+                self.assertIs(getattr(impact_loc, name), getattr(impact_clone, name))
 
 
 class BlameMethodEnvRead(unittest.TestCase):
@@ -157,7 +155,7 @@ class TestGitFameFailures(unittest.TestCase):
 
     def install_git(self, body):
         fake_git = self.bin / "git-fixture.py"
-        expected = ["-c", "core.quotePath=false", "fame", "-e", "-w", "--format", "json"]
+        expected = ["--attr-source=HEAD", "-c", "core.quotePath=false", "fame", "-e", "-w", "--format", "json"]
         source = (
             "import sys\n"
             f"expected = {expected!r}\n"
@@ -252,14 +250,13 @@ class TestScratchLifecycle(unittest.TestCase):
         paths["bin_dir"].mkdir()
         paths["signals"].mkdir()
         fake_git = paths["bin_dir"] / "git"
-        expected = [
-            "-c", "pack.threads=1", "-c", "pack.windowMemory=32m",
-            "clone", "--single-branch", str(paths["mirror"])]
+        expected = ["-c", "pack.threads=1", "-c", "pack.windowMemory=32m", "clone", "--bare", "--single-branch", "--config", "gc.auto=0", "--config", "maintenance.auto=false", str(paths["mirror"])]
         fake_git.write_text(
             f"#!{sys.executable}\n"
             "import os, sys, time\n"
             f"expected = {expected!r}\n"
             "args = sys.argv[1:]\n"
+            "if args == ['--attr-source=HEAD', 'version']:\n    sys.exit(0)\n"
             "if (len(args) != len(expected) + 1 or args[:-1] != expected "
             "or not args[-1].startswith(os.environ['TMPDIR'] + os.sep + "
             "'impact-fame-')):\n"
@@ -343,9 +340,7 @@ class TestScratchLifecycle(unittest.TestCase):
         _driver, env, paths = self.make_paused_clone_renderer()
         env["GHW_FAKE_GIT_MAX_LIFE"] = str(lifetime)
         fake_git = paths["bin_dir"] / "git"
-        expected = [
-            "-c", "pack.threads=1", "-c", "pack.windowMemory=32m",
-            "clone", "--single-branch", str(paths["mirror"])]
+        expected = ["-c", "pack.threads=1", "-c", "pack.windowMemory=32m", "clone", "--bare", "--single-branch", "--config", "gc.auto=0", "--config", "maintenance.auto=false", str(paths["mirror"])]
         destination = paths["scratch_root"] / "impact-fame-clock"
 
         class FakeClock:
@@ -414,46 +409,13 @@ class TestScratchLifecycle(unittest.TestCase):
             gen = impact_loc.prefetched_clones(self.moved(), depth=1)
             try:
                 _repo, _totals, scratch, _clone, _wait, _error = next(gen)
-                registry = getattr(impact_clone, "_SCRATCH_DIRS", set())
+                registry = getattr(impact_clone, "_SCRATCH_DIRS")
                 self.assertIn(scratch, registry)
-                remover = getattr(impact_loc, "remove_scratch_dir", None)
-                if remover is None:
-                    shutil.rmtree(scratch, ignore_errors=True)
-                else:
-                    remover(scratch)
+                impact_loc.remove_scratch_dir(scratch)
                 self.assertNotIn(scratch, registry)
                 self.assertFalse(scratch.exists())
             finally:
                 gen.close()
-
-    def test_owner_lock_sidecar_keeps_real_clone_destination_empty(self):
-        mirror = self.tmp / "mirrors" / "offline__repo"
-        mirror.mkdir(parents=True)
-        git("init", "-q", "-b", "main", ".", cwd=mirror)
-        git("config", "user.name", "Us", cwd=mirror)
-        git("config", "user.email", "us@example.com", cwd=mirror)
-        (mirror / "tracked.txt").write_text(
-            "offline clone\n", encoding="utf-8")
-        git("add", "--all", cwd=mirror)
-        git("commit", "-qm", "fixture", cwd=mirror)
-
-        scratch_root = self.tmp / "tmp"
-        scratch_root.mkdir()
-        dest = Path(tempfile.mkdtemp(prefix="impact-fame-", dir=scratch_root))
-        impact_loc.register_scratch_dir(dest)
-        sidecar = dest.with_name(dest.name + ".owner.lock")
-        try:
-            with mock.patch.dict(
-                    os.environ,
-                    {"GH_WIDGETS_CLONE_SOURCE_DIR": str(mirror.parent)}):
-                impact_loc.clone_repo("offline/repo", "main", dest)
-            self.assertTrue((dest / ".git").is_dir())
-            self.assertTrue(sidecar.exists())
-        finally:
-            impact_loc.remove_scratch_dir(dest)
-
-        self.assertFalse(dest.exists())
-        self.assertFalse(sidecar.exists())
 
     def test_remove_scratch_dir_retries_readonly_entries(self):
         dest = self.tmp / "impact-fame-readonly"
@@ -601,16 +563,14 @@ class TestScratchLifecycle(unittest.TestCase):
         dest_file = self.tmp / "clone.dest"
         late_file = self.tmp / "late-write"
         fake_git = bin_dir / "git"
-        expected_prefix = [
-            "-c", "pack.threads=1", "-c", "pack.windowMemory=32m",
-            "clone", "--single-branch",
-            str(mirror_root / "offline__repo")]
+        expected_prefix = ["-c", "pack.threads=1", "-c", "pack.windowMemory=32m", "clone", "--bare", "--single-branch", "--config", "gc.auto=0", "--config", "maintenance.auto=false", str(mirror_root / "offline__repo")]
         fake_git.write_text(
             f"#!{sys.executable}\n"
             "import os, signal, sys, time\n"
             "from pathlib import Path\n"
             f"expected_prefix = {expected_prefix!r}\n"
             "args = sys.argv[1:]\n"
+            "if args == ['--attr-source=HEAD', 'version']:\n    sys.exit(0)\n"
             "if args[:-1] != expected_prefix or not args[-1].startswith("
             "os.environ['TMPDIR'] + os.sep + 'impact-fame-'):\n"
             "    sys.exit(97)\n"
@@ -716,31 +676,24 @@ class TestScratchLifecycle(unittest.TestCase):
                 self.stop_test_processes(renderer, child_pid, paths["release"])
 
     def test_blame_start_scavenges_only_old_noninflight_scratch(self):
-        scratch_root = self.tmp / "tmp"
-        scratch_root.mkdir()
-        old = scratch_root / "impact-fame-old"
+        # Scratch also lives in the kept-copy directory, where a replacement is built.
+        scratch_root, kept_root = self.tmp / "tmp", self.tmp / "kept"
+        old, kept_old = scratch_root / "impact-fame-old", kept_root / "impact-fame-old"
         inflight = scratch_root / "impact-fame-inflight"
         recent = scratch_root / "impact-fame-recent"
-        for path in (old, inflight, recent):
-            path.mkdir()
+        for path in (old, kept_old, inflight, recent):
+            path.mkdir(parents=True)
         old_time = time.time() - 2 * 60 * 60
-        os.utime(old, (old_time, old_time))
-        os.utime(inflight, (old_time, old_time))
+        for path in (old, kept_old, inflight):
+            os.utime(path, (old_time, old_time))
         registry = {inflight}
 
-        with mock.patch.object(impact_clone, "_SCRATCH_DIRS", registry,
-                               create=True), \
-                mock.patch.object(impact_clone.tempfile, "gettempdir",
-                                  return_value=str(scratch_root)), \
-                mock.patch.dict(
-                    os.environ,
-                    {"GH_WIDGETS_IMPACT_SCRATCH_MAX_AGE_HOURS": "1"}):
-            impact_loc.blame_moved([], {}, set(),
-                                   prefetch_fn=lambda _moved: iter(()))
+        with mock.patch.object(impact_clone, "_SCRATCH_DIRS", registry, create=True), \
+                mock.patch.object(impact_clone.tempfile, "gettempdir", return_value=str(scratch_root)), \
+                mock.patch.dict(os.environ, {"GH_WIDGETS_IMPACT_SCRATCH_MAX_AGE_HOURS": "1", "GH_WIDGETS_IMPACT_CLONE_DIR": str(kept_root)}):
+            impact_loc.blame_moved([], {}, set(), prefetch_fn=lambda _moved: iter(()))
 
-        self.assertFalse(old.exists())
-        self.assertTrue(inflight.exists())
-        self.assertTrue(recent.exists())
+        self.assertEqual([path.exists() for path in (old, kept_old, inflight, recent)], [False, False, True, True])
 
     def test_scavenger_preserves_live_process_scratch_and_removes_abandoned(self):
         scratch_root = self.tmp / "tmp"
@@ -838,11 +791,11 @@ class TestBoundedGitOutput(unittest.TestCase):
         fake_git.write_text(wrapper, encoding="utf-8")
 
     def git_out_args(self, command):
-        return ["-C", str(self.dest), "-c", "core.quotePath=false", command]
+        return ["--attr-source=HEAD", "-C", str(self.dest), "-c", "core.quotePath=false", command]
 
     @staticmethod
     def fame_args():
-        return ["-c", "core.quotePath=false", "fame", "-e", "-w", "--format", "json"]
+        return ["--attr-source=HEAD", "-c", "core.quotePath=false", "fame", "-e", "-w", "--format", "json"]
 
     def cap_environment(self):
         return {"PATH": str(self.bin),

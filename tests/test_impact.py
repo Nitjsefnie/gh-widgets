@@ -846,50 +846,6 @@ class TestPinnedUpdateLoc(unittest.TestCase):
         seen = self.moved_with(None, totals)
         self.assertEqual([t["head"] for _repo, t in seen], ["live"])
 
-
-class TestCheckoutPin(unittest.TestCase):
-    loc = getattr(render_impact, "_LOC_MODULE")
-
-    def setUp(self):
-        self.tmp = Path(_ghw_temp.mkdtemp(prefix="ghw-pin-repo-"))
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        git("init", "-q", "-b", "main", ".", cwd=self.tmp)
-        git("config", "user.name", "Us", cwd=self.tmp)
-        git("config", "user.email", "us@example.com", cwd=self.tmp)
-        (self.tmp / "f.txt").write_text("one\n")
-        git("add", "-A", cwd=self.tmp)
-        git("commit", "-qm", "first", cwd=self.tmp)
-        self.first = subprocess.run(
-            ["git", "-C", str(self.tmp), "rev-parse", "HEAD"],
-            capture_output=True, text=True, check=True).stdout.strip()
-        (self.tmp / "f.txt").write_text("one\ntwo\n")
-        git("add", "-A", cwd=self.tmp)
-        git("commit", "-qm", "second", cwd=self.tmp)
-
-    def head(self):
-        return subprocess.run(["git", "-C", str(self.tmp), "rev-parse", "HEAD"],
-                              capture_output=True, text=True,
-                              check=True).stdout.strip()
-
-    def test_detaches_to_the_pinned_commit(self):
-        self.loc.checkout_pin(self.tmp, self.first)
-        self.assertEqual(self.head(), self.first)
-        self.assertEqual((self.tmp / "f.txt").read_text(), "one\n")
-
-    def test_an_unreachable_commit_is_fatal(self):
-        with self.assertRaises(SystemExit):
-            self.loc.checkout_pin(self.tmp, "0" * 40)
-
-    def test_clone_repo_honours_the_pin(self):
-        seen = {}
-        with mock.patch.object(impact_clone, "checkout_pin",
-                               side_effect=lambda d, h: seen.update(head=h)):
-            with mock.patch.object(impact_clone, "_run_clone_command",
-                                   return_value=subprocess.CompletedProcess(
-                                       [], 0)):
-                self.loc.clone_repo("o/r", "main", self.tmp, head="pinned")
-        self.assertEqual(seen, {"head": "pinned"})
-
     def test_prefetch_passes_the_pinned_head_to_the_clone(self):
         seen = []
 

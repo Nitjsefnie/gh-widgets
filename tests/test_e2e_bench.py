@@ -225,43 +225,16 @@ class TestPayloadDispatcher(unittest.TestCase):
 
 
 class TestCloneSourceMirror(unittest.TestCase):
-    """Offline mirror paths apply only when a matching local repo exists."""
+    """Offline mirror paths apply only when a matching local repo exists, and then without --branch."""
 
-    loc = getattr(render_impact, "_LOC_MODULE")
-
-    def clone_command(self, mirror_state):
-        with _ghw_temp.tempdir(prefix="ghw-local-mirror-") as td:
-            root = Path(td)
-            mirror = root / "outside__project"
-            if mirror_state == "present":
-                mirror.mkdir()
-            dest = root / "clone"
-            dest.mkdir()
-            with mock.patch.dict(os.environ, {}, clear=True):
-                if mirror_state != "unset":
-                    os.environ["GH_WIDGETS_CLONE_SOURCE_DIR"] = str(root)
-                with mock.patch.object(
-                        impact_clone, "_run_clone_command",
-                        return_value=subprocess.CompletedProcess([], 0)) as run:
-                    self.loc.clone_repo("outside/project", "main", dest)
-                    command = run.call_args.args[0]
-            return command, str(mirror), str(dest)
-
-    def test_clone_uses_local_mirror_when_present(self):
-        command, mirror, dest = self.clone_command("present")
-        self.assertEqual(command[-2:], [mirror, dest])
-        self.assertNotIn("--branch", command)
-
-    def test_clone_uses_network_url_when_mirror_is_unset(self):
-        command, _mirror, dest = self.clone_command("unset")
-        self.assertEqual(command[-4:], ["--branch", "main",
-                                        "https://github.com/outside/project.git",
-                                        dest])
-
-    def test_clone_falls_back_when_mirror_repo_is_missing(self):
-        command, _mirror, dest = self.clone_command("missing")
-        self.assertIn("https://github.com/outside/project.git", command)
-        self.assertEqual(command[-1], dest)
+    def test_clone_source_prefers_a_matching_mirror_and_falls_back_to_the_network(self):
+        network = ("https://github.com/outside/project.git", ["--branch", "main"])
+        with _ghw_temp.tempdir(prefix="ghw-local-mirror-") as root:
+            (Path(root) / "outside__project").mkdir()
+            for env, expected in (({}, network), ({"GH_WIDGETS_CLONE_SOURCE_DIR": str(Path(root) / "none")}, network),
+                                  ({"GH_WIDGETS_CLONE_SOURCE_DIR": root}, (str(Path(root) / "outside__project"), []))):
+                with self.subTest(env=env), mock.patch.dict(os.environ, env, clear=True):
+                    self.assertEqual(impact_clone.clone_source("outside/project", "main"), expected)
 
 
 class TestHarness(unittest.TestCase):

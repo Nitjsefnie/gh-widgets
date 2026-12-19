@@ -1,5 +1,7 @@
-"""Git clone prefetch and scratch ownership for the impact live-code pass."""
+"""Git clone prefetch, kept bare copies and scratch ownership for the impact live-code pass."""
 
+import contextlib
+import functools
 import itertools
 import os
 import shutil
@@ -129,50 +131,87 @@ def _wait_for_clone_launches():
         launch.registered.wait()
 
 
-def checkout_pin(dest, head):
-    # A force-push can leave the pinned commit out of the single-branch clone, so ask the remote once.
+def set_head(dest, head, source):
+    # A force-push can leave the wanted commit out of the single-branch history, so ask the source once.
     for fetch_first in (False, True):
         if fetch_first:
-            _run_clone_command(
-                ["git", "-C", str(dest), "fetch", "--quiet", "origin", head],
-                timeout=300)
-        r = _run_clone_command(
-            ["git", "-C", str(dest), "checkout", "--quiet", "--detach",
-             head], timeout=300)
+            _run_clone_command(["git", "--git-dir", str(dest), "fetch", "--quiet", "--no-tags", source, head], timeout=300)
+        r = _run_clone_command(["git", "--git-dir", str(dest), "update-ref", "--no-deref", "HEAD", f"{head}^{{commit}}"], timeout=300)
         if r.returncode == 0:
-            return
-    raise SystemExit(f"error: pinned commit {head} is unreachable in {dest}")
+            return True
+    return False
 
 
-def clone_repo(repo, branch, dest, head=None):
-    # Returns the clone duration. Full history and blobs, since a partial clone would change blame results.
+@functools.cache
+def require_attr_source():
+    # Without --attr-source (git 2.41) a bare copy reads no .gitattributes and would miscount.
+    if common.run_process(["git", "--attr-source=HEAD", "version"], capture_output=True, timeout=60, check=False).returncode:
+        raise SystemExit("error: the live-code pass needs git 2.41 or newer (git --attr-source)")
+
+
+def clone_source(repo, branch):
+    # GH_WIDGETS_CLONE_SOURCE_DIR holds local <owner>__<name> mirrors for offline runs.
+    source_dir = common.env("GH_WIDGETS_CLONE_SOURCE_DIR")
+    local_repo = Path(source_dir) / repo.replace("/", "__") if source_dir else None
+    if local_repo is not None and local_repo.is_dir():
+        return str(local_repo), []  # No --branch: the mirror's advertised HEAD is honored.
+    return f"https://github.com/{repo}.git", ["--branch", branch] if branch else []
+
+
+def fresh_clone(repo, branch, dest, head):
+    # Bare, with full history and blobs, since a partial clone would change blame results.
     # No byte quota: the 300s deadline bounds network and scratch-disk growth without truncating data.
     # Later git path/blame commands have a 600s deadline and a stdout cap (GH_WIDGETS_GIT_OUTPUT_CAP_MB, default 512 MiB).
     # A --resync's peak memory is dominated by concurrent clones, so cap each index-pack: the
     # throughput of more threads or a bigger delta window is already provided by
     # GH_WIDGETS_CLONE_LOOKAHEAD concurrent clones, and each thread holds its own window.
+    source, branch_args = clone_source(repo, branch)
+    # Persisted in the copy: no gc or maintenance outlives the run.
     cmd = ["git",
            "-c", f"pack.threads={common.env_float('GH_WIDGETS_CLONE_PACK_THREADS', 1):.0f}",
            "-c", f"pack.windowMemory={int(common.env_float('GH_WIDGETS_CLONE_WINDOW_MB', 32))}m",
-           "clone", "--single-branch"]
-    # GH_WIDGETS_CLONE_SOURCE_DIR holds local <owner>__<name> mirrors for offline runs.
-    source_dir = common.env("GH_WIDGETS_CLONE_SOURCE_DIR")
-    local_repo = (Path(source_dir) / repo.replace("/", "__")
-                  if source_dir else None)
-    if local_repo is not None and local_repo.is_dir():
-        # No --branch: the mirror's advertised HEAD is honored.
-        cmd += [str(local_repo), str(dest)]
-    else:
-        if branch:
-            cmd += ["--branch", branch]
-        cmd += [f"https://github.com/{repo}.git", str(dest)]
-    t0 = time.monotonic()
+           "clone", "--bare", "--single-branch", "--config", "gc.auto=0", "--config", "maintenance.auto=false",
+           *branch_args, source, str(dest)]
     r = _run_clone_command(cmd, timeout=300)
     if r.returncode != 0 or not dest.exists():
         raise RuntimeError("clone_failed")
-    if head:
-        checkout_pin(dest, head)
+    if head and not set_head(dest, head, source):
+        raise SystemExit(f"error: pinned commit {head} is unreachable in {dest}")
+
+
+def fast_forwarded(repo, branch, kept, head):
+    # A copy is kept only if its branch resolves, fast-forwards and reaches the wanted head.
+    git, ref = ["git", "--git-dir", str(kept)], f"refs/heads/{branch}"
+    old = common.run_process([*git, "rev-parse", "--verify", "--quiet", ref + "^{commit}"], capture_output=True, text=True, timeout=300, check=False)
+    source = clone_source(repo, branch)[0]
+    return (not old.returncode
+            and not _run_clone_command([*git, "fetch", "--quiet", "--no-tags", source, f"+{ref}:{ref}"], timeout=300).returncode
+            and not common.run_process([*git, "merge-base", "--is-ancestor", old.stdout.strip(), ref], capture_output=True, timeout=300, check=False).returncode
+            and set_head(kept, head or ref, source))
+
+
+def clone_repo(repo, branch, dest, head=None):
+    # Returns the clone duration.
+    require_attr_source()
+    t0 = time.monotonic()
+    if dest not in _KEPT_LOCKS:
+        fresh_clone(repo, branch, dest, head)
+    elif FRESH_CLONES or not fast_forwarded(repo, branch, dest, head):
+        discard_kept(dest, lambda scratch: fresh_clone(repo, branch, scratch, head))
     return time.monotonic() - t0
+
+
+def discard_kept(kept, rebuild=None):
+    # Renames only, through registered scratch, so an interruption leaves the copy whole or absent.
+    scratch = new_scratch_dir(kept.parent)
+    try:
+        with contextlib.suppress(FileNotFoundError):
+            os.rename(kept, scratch / "old")
+        if rebuild is not None:
+            rebuild(scratch / "new")
+            os.rename(scratch / "new", kept)
+    finally:
+        remove_scratch_dir(scratch)
 
 
 def clone_lookahead():
@@ -182,6 +221,9 @@ def clone_lookahead():
 
 _SCRATCH_DIRS = set()
 _SCRATCH_LOCKS = {}
+_KEPT_LOCKS = {}
+# Set by update_loc under --resync, which clones every counted repo afresh.
+FRESH_CLONES = False
 _SIGNAL_HANDLERS_INSTALLED = False
 _SCRATCH_OWNER_LOCK_SUFFIX = ".owner.lock"
 
@@ -263,6 +305,12 @@ def _retry_readonly_scratch_removal(func, path, error):
 
 def remove_scratch_dir(path):
     scratch = Path(path)
+    if scratch in _KEPT_LOCKS:
+        # A kept copy outlives the pass; the stamp orders eviction.
+        with contextlib.suppress(OSError):
+            os.utime(scratch)
+        _release_scratch_owner_lock(_KEPT_LOCKS.pop(scratch))
+        return
     _release_scratch_owner_lock(_SCRATCH_LOCKS.pop(scratch, None))
     try:
         if sys.version_info >= (3, 12):
@@ -278,6 +326,63 @@ def remove_scratch_dir(path):
     except FileNotFoundError:
         pass
     _SCRATCH_DIRS.discard(scratch)
+
+
+def new_scratch_dir(parent=None):
+    scratch = Path(tempfile.mkdtemp(prefix="impact-fame-", dir=parent))
+    try:
+        register_scratch_dir(scratch)
+    except OSError:
+        shutil.rmtree(scratch, ignore_errors=True)
+        raise
+    return scratch
+
+
+def kept_root():
+    # Unset or empty: every clone is scratch (the audit workflow's mode).
+    root = (common.env("GH_WIDGETS_IMPACT_CLONE_DIR") or "").strip()
+    return Path(root) if root else None
+
+
+def claim_clone_dir(repo):
+    # A copy whose lock another run holds is left alone, and its repo cloned to scratch.
+    root = kept_root()
+    if root is not None:
+        kept = root / f"{repo.replace('/', '__')}.git"
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+            _KEPT_LOCKS[kept] = _acquire_scratch_owner_lock(kept, create=True)
+            return kept
+        except OSError:
+            pass
+    return new_scratch_dir()
+
+
+def evict_kept_copies(counted):
+    # Uncounted copies first, then least recently used; a locked copy is another run's.
+    root = kept_root()
+    if root is None:
+        return
+    budget = common.env_float("GH_WIDGETS_IMPACT_CLONE_BUDGET_MB", 4096) * 1024 * 1024
+    names = {repo.replace("/", "__") + ".git" for repo in counted}
+    copies = []
+    for kept in root.glob("*.git"):
+        with contextlib.suppress(OSError):
+            size = sum(os.lstat(os.path.join(top, name)).st_size for top, _dirs, files in os.walk(kept) for name in files)
+            copies.append((kept.name in names, kept.stat().st_mtime, size, kept))
+    total = sum(copy[2] for copy in copies)
+    for _counted, _used, size, kept in sorted(copies):
+        if total <= budget:
+            break
+        try:
+            lock = _acquire_scratch_owner_lock(kept, create=True)
+        except OSError:
+            continue
+        try:
+            discard_kept(kept)
+        finally:
+            _release_scratch_owner_lock(lock)
+        total -= size
 
 
 def _handle_scratch_signal(signum, _frame):
@@ -311,7 +416,8 @@ def scavenge_scratch_dirs():
         "GH_WIDGETS_IMPACT_SCRATCH_MAX_AGE_HOURS", 24))
     cutoff = time.time() - max_age * 60 * 60
     active = set(_SCRATCH_DIRS)
-    for scratch in Path(tempfile.gettempdir()).glob("impact-fame-*"):
+    roots = {Path(tempfile.gettempdir()), kept_root() or Path(tempfile.gettempdir())}
+    for scratch in itertools.chain.from_iterable(root.glob("impact-fame-*") for root in roots):
         if scratch in active or scratch.is_symlink() or not scratch.is_dir():
             continue
         try:
@@ -343,13 +449,7 @@ def prefetched_clones(moved, depth=None, *, clone_fn=None, lookahead_fn=None):  
     def start(idx):
         if idx < len(moved) and idx not in pending:
             repo, t = moved[idx]
-            scratch = Path(tempfile.mkdtemp(prefix="impact-fame-"))
-            try:
-                register_scratch_dir(scratch)
-            except OSError:
-                shutil.rmtree(scratch, ignore_errors=True)
-                raise
-            dirs[idx] = scratch
+            dirs[idx] = claim_clone_dir(repo)
             processes[idx] = []
             pending[idx] = pool.submit(run_clone, repo, t["branch"], dirs[idx],
                                        t.get("head"), processes[idx])
