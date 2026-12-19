@@ -29,6 +29,8 @@ _SIGNAL_CLEANUP_CLAIMS = itertools.count()
 def configure(common_module: Any) -> None:
     global common
     common = common_module
+    # Untranslated git errors for impact_loc's scan; empty is unset.
+    os.environ.update(LC_MESSAGES="C", LC_ALL="", LANGUAGE="")
 
 
 def _signal_clone_process(proc, signum):
@@ -234,7 +236,7 @@ def clone_lookahead():
 _SCRATCH_DIRS = set()
 _SCRATCH_LOCKS = {}
 _KEPT_LOCKS = {}
-# Set by update_loc under --resync, which clones every counted repo afresh.
+# --resync, set by update_loc.
 FRESH_CLONES = False
 _SIGNAL_HANDLERS_INSTALLED = False
 _SCRATCH_OWNER_LOCK_SUFFIX = ".owner.lock"
