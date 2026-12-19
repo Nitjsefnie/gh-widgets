@@ -35,6 +35,10 @@ Environment=GH_WIDGETS_SHARE_DIR=/var/lib/gh-widgets/share/%n
 # Same REST conditional-GET store as the hourly unit: an unchanged resource
 # answers 304 and spends no quota, on the resync path too.
 Environment=GH_WIDGETS_REST_CACHE=/var/lib/gh-widgets/rest-cache.json
+# The hourly unit's kept copies: --resync clones every counted repo afresh and
+# replaces its copy, unless the hourly unit holds that copy, when it clones to
+# scratch and leaves the copy alone. See gh-widgets.service.
+Environment=GH_WIDGETS_IMPACT_CLONE_DIR=/var/lib/gh-widgets/clones
 StateDirectory=gh-widgets
 # systemd resets this directory's mode at each start, so declare it here.
 StateDirectoryMode=0700
@@ -51,7 +55,8 @@ UMask=0077
 ExecStart=/bin/bash /usr/local/bin/run-gh-widgets.sh resync
 
 # Far longer than the hourly unit: a resync re-clones and re-blames every
-# external repo rather than only the ones whose HEAD moved.
+# external repo rather than only the ones whose HEAD moved, replacing every
+# kept copy it counts.
 TimeoutStartSec=10800
 Nice=15
 StandardOutput=journal

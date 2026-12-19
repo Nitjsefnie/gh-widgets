@@ -134,6 +134,28 @@ An unparseable value aborts the run rather than silently reverting to the
 default — a mis-typed knob that quietly renders wrong numbers is worse than a
 failed run.
 
+### Kept clones (`GH_WIDGETS_IMPACT_CLONE_DIR`)
+
+The live-code count blames each external repository whose default-branch head
+moved, in a bare clone with full history and no working tree. Its
+`.gitattributes` and `.mailmap` are read from the counted commit, as a checkout
+would read them, so the renderer needs git 2.41 or newer.
+
+Unset or empty, each clone is scratch and removed after counting. Set to a
+directory, it keeps one bare copy per repository there and brings it up to date
+with a fetch of the default branch, so a repository that moved by a few commits
+transfers those commits. A copy that is missing, does not resolve its branch,
+fails to fetch, was not fast-forwarded (a force-push, a renamed or changed
+default branch, a deleted repository) or cannot reach the wanted head is
+replaced in the same run by a fresh clone, and a failed replacement keeps the
+old count like any failed clone. `--resync` clones every counted repository
+afresh and replaces its copy. A copy another run is using is left alone: that
+run clones the repository to scratch instead. After each pass the directory is
+held to `GH_WIDGETS_IMPACT_CLONE_BUDGET_MB` (default `4096`), evicting copies
+of repositories no longer counted first and then the least recently used. The
+copies run no automatic gc or maintenance, so no git process outlives a run.
+Both units in `units/` use `/var/lib/gh-widgets/clones`.
+
 ## Tuning the responsiveness score (`src/render-responsiveness.py`)
 
 The board ranks repos by `n**gamma * 1/(1 + t/half_life)`, where `n` is your
@@ -529,10 +551,10 @@ GH_WIDGETS_IMPACT_REPO_PINS=pins.json GH_WIDGETS_BLAME_METHOD=both python3 src/r
 ```
 
 The manifest is `{repo: {branch, head}}`, resolved from the same query the
-renderer uses, with an integer `shard` per repo under `--shards N`. With it set, every clone is detached to its pinned commit; a
+renderer uses, with an integer `shard` per repo under `--shards N`. With it set, every counted copy has its HEAD detached at its pinned commit; a
 pin that cannot be honoured, an unreadable manifest, or a blamed repo the
 manifest does not mention ends the run rather than falling back to a live
-branch tip. Unset, clones follow the default branch, which is what
+branch tip. Unset, copies are counted at the default branch's head, which is what
 production does.
 
 `--shards N` balances the repos' GitHub disk usage across shards `0` to `N-1`,
