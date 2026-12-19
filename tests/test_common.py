@@ -93,7 +93,7 @@ class CommonModuleExports(unittest.TestCase):
                     'CacheFallback', 'acquisition', 'take_last_acquisition')),
                 (loc, 'impact_pins', ('load_repo_pins',)),
                 (loc, 'impact_clone', (
-                    'checkout_pin', 'clone_repo', 'clone_lookahead', 'register_scratch_dir',
+                    'set_head', 'clone_repo', 'clone_lookahead', 'register_scratch_dir',
                     'remove_scratch_dir', 'install_scratch_signal_handlers',
                     'scavenge_scratch_dirs', 'prefetched_clones')),
             )

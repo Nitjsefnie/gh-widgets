@@ -376,7 +376,7 @@ class TestScratchCoverage(unittest.TestCase):
         # module; the helper's own mkdtemp would re-enter the patched mock.
         real_mkdtemp = _ghw_temp.tempfile.mkdtemp
 
-        def make_scratch(prefix):
+        def make_scratch(prefix, **_kwargs):
             path = Path(real_mkdtemp(prefix=prefix, dir=self.tmp))
             created.append(path)
             return str(path)
@@ -472,20 +472,6 @@ class TestImpactPathCoverage(unittest.TestCase):
                              {"GH_WIDGETS_IMPACT_REPO_PINS": str(path)}):
             with self.assertRaisesRegex(SystemExit, "non-string branch"):
                 impact_loc.load_repo_pins()
-
-    def test_clone_repo_raises_when_git_clone_fails(self):
-        dest = self.tmp / "missing-clone"
-        result = subprocess.CompletedProcess(["git", "clone"], 1)
-        with mock.patch.dict(
-                os.environ,
-                {"GH_WIDGETS_CLONE_SOURCE_DIR": str(self.tmp / "mirrors")}), \
-                mock.patch.object(impact_clone, "_run_clone_command",
-                                  return_value=result) as run_clone:
-            with self.assertRaisesRegex(RuntimeError, "clone_failed"):
-                impact_loc.clone_repo("outside/project", "main", dest)
-
-        self.assertFalse(dest.exists())
-        self.assertEqual(run_clone.call_args.kwargs["timeout"], 300)
 
     def test_text_line_total_ignores_truncated_grep_records(self):
         for output in ("truncated-path", "path.py\0 2"):

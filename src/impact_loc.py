@@ -83,7 +83,7 @@ _release_scratch_owner_lock = getattr(impact_clone, "_release_scratch_owner_lock
 _retry_readonly_scratch_removal = getattr(impact_clone, "_retry_readonly_scratch_removal")
 _handle_scratch_signal = getattr(impact_clone, "_handle_scratch_signal")
 load_repo_pins = impact_pins.load_repo_pins
-checkout_pin = impact_clone.checkout_pin
+set_head = impact_clone.set_head
 clone_repo = impact_clone.clone_repo
 clone_lookahead = impact_clone.clone_lookahead
 register_scratch_dir = impact_clone.register_scratch_dir
@@ -97,8 +97,8 @@ futures = impact_clone.futures
 
 
 common: Any = None
-# The -c reaches git-fame's own git calls, which otherwise quote non-ASCII names.
-FAME_CMD = ["git", "-c", "core.quotePath=false", "fame", "-e", "-w", "--format", "json"]
+# The -c and --attr-source reach git-fame's own git calls: without them non-ASCII names come back quoted and a bare copy's .gitattributes go unread.
+FAME_CMD = ["git", "--attr-source=HEAD", "-c", "core.quotePath=false", "fame", "-e", "-w", "--format", "json"]
 
 
 def configure(common_module: Any) -> None:
@@ -297,8 +297,8 @@ def _run_bounded(cmd, *, cwd=None, timeout=600):
 
 
 def git_out(dest, *args):
-    # surrogateescape keeps non-UTF-8 path bytes usable as argv.
-    cmd = ["git", "-C", str(dest), "-c", "core.quotePath=false", *args]
+    # surrogateescape keeps non-UTF-8 path bytes usable as argv; attributes come from the counted commit, as a checkout's would.
+    cmd = ["git", "--attr-source=HEAD", "-C", str(dest), "-c", "core.quotePath=false", *args]
     result = _run_bounded(cmd, timeout=600)
     stdout = result.stdout.decode("utf-8", errors="surrogateescape")
     result.stdout = b""
@@ -524,7 +524,9 @@ def update_loc(candidate_repos, totals, cached_ourloc, resync, emails, *, blame_
         if not resync and entry.get("head") == t["head"] and "ours" in entry:
             continue
         moved.append((repo, t))
+    setattr(impact_clone, "FRESH_CLONES", resync)
     blame_fn(moved, ourloc, emails)
+    impact_clone.evict_kept_copies(candidate_repos)
     return ourloc
 
 
@@ -541,13 +543,10 @@ def blame_moved(moved, ourloc, emails, *, prefetch_fn=None, count_fn=None):  # p
         try:
             if err is not None:
                 raise err
-            ours, total = count_fn(repo, tmp, emails,
-                                   clone_s=clone_s, wait_s=wait_s)
+            ours, total = count_fn(repo, tmp, emails, clone_s=clone_s, wait_s=wait_s)
             ourloc[repo] = {"ours": ours, "total": total,
                             "branch": t["branch"], "head": t["head"]}
-            print(f"loc [{i}/{n}] ours {ours:>7,} / {total:>8,} "
-                  f"({ours / total * 100 if total else 0:4.1f}%)  {repo}",
-                  flush=True)
+            print(f"loc [{i}/{n}] ours {ours:>7,} / {total:>8,} ({ours / total * 100 if total else 0:4.1f}%)  {repo}", flush=True)
         except Exception as e:  # pylint: disable=broad-except
             old = ourloc.get(repo) or {}
             if "ours" in old:
