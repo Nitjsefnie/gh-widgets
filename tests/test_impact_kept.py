@@ -132,8 +132,9 @@ class KeptCopies(unittest.TestCase):
             self.assertEqual((counts, "never counts" in self.entry.get("error", ""), len(clones), count.call_count), (*expected, 1, 2))
 
     def test_git_messages_stay_untranslated_and_a_fatal_line_fails_the_command(self):
-        child = "import os, sys; print(sorted((k, v) for k, v in os.environ.items() if k in ('LC_ALL', 'LANGUAGE', 'LC_MESSAGES'))); sys.stderr.write('fatal: gone\\n')"
+        child = "import os, sys; print(sorted((k, v) for k, v in os.environ.items() if k in ('LC_ALL', 'LANGUAGE', 'LC_MESSAGES') and v)); sys.stderr.write('fatal: gone\\n')"
         with mock.patch.dict(os.environ, {"LC_ALL": "de_DE.UTF-8", "LANGUAGE": "de", "LC_MESSAGES": "de_DE.UTF-8"}):
+            impact_loc.configure(impact_loc.common)  # as the renderer does at start
             result = getattr(impact_loc, "_run_bounded")([sys.executable, "-c", child], timeout=60)
         self.assertEqual((result.returncode, result.stdout.strip()), (128, b"[('LC_MESSAGES', 'C')]"))
 
