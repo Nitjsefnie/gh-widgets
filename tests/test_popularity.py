@@ -41,23 +41,22 @@ def response(data, link='', status=200):
     return result
 
 
-def git_repository(path, author=None):
+def git_repository(path, *authors, mailmap=None):
+    def git(*arguments, data=b''):
+        return subprocess.run(['git', '-C', str(path), *arguments], input=data,
+                              check=True, capture_output=True).stdout.strip()
     subprocess.run(['git', 'init', '--bare', '--initial-branch=trunk', str(path)], check=True, capture_output=True)
-    for key in ('gc.autoDetach', 'maintenance.autoDetach'):
-        subprocess.run(['git', '-C', str(path), 'config', key, 'false'],
-                       check=True, capture_output=True)
-    if author is not None:
-        tree = subprocess.run(['git', '-C', str(path), 'hash-object', '-t', 'tree',
-                               '-w', '--stdin'], input=b'', check=True,
-                              capture_output=True).stdout.strip()
-        commit = (b'tree ' + tree + b'\nauthor ' + author.encode('utf-8')
+    for key in ('gc.autoDetach', 'maintenance.autoDetach', 'uploadpack.allowFilter'):
+        git('config', key, 'false' if 'Detach' in key else 'true')
+    entries = b'100644 blob ' + git('hash-object', '-w', '--stdin', data=mailmap) + b'\t.mailmap\n' if mailmap else b''
+    tree, parent = git('mktree', data=entries), b''
+    for author in authors:
+        commit = (b'tree ' + tree + parent + b'\nauthor ' + author.encode('utf-8')
                   + b' <real@example.org> 1 +0000\n'
                   b'committer Fixture <fixture@example.org> 1 +0000\n\nfixture\n')
-        oid = subprocess.run(['git', '-C', str(path), 'hash-object', '-t', 'commit',
-                              '-w', '--stdin'], input=commit, check=True,
-                             capture_output=True).stdout.decode().strip()
-        subprocess.run(['git', '-C', str(path), 'update-ref', 'refs/heads/trunk', oid],
-                       check=True, capture_output=True)
+        parent = b'\nparent ' + git('hash-object', '-t', 'commit', '-w', '--stdin', data=commit)
+    if authors:
+        git('update-ref', 'refs/heads/trunk', parent.split()[-1].decode())
     return repo(clone_url=path.as_uri())
 
 
@@ -129,31 +128,23 @@ class Authors(unittest.TestCase):
             with self.subTest(name=name, email=email):
                 self.assertEqual(popularity.is_outsider(name, email, USER, emails), expected)
 
-    def test_clone_default_branch_count_and_cleanup(self):
-        paths = []
-
-        def git(command, **kwargs):
-            if command[1] == 'clone':
-                self.assertIn('--filter=blob:none', command)
-                self.assertIn('--single-branch', command)
-                self.assertEqual(command[-2], 'https://github.com/Owner/Repo.git')
-                paths.append(Path(command[-1]))
-                self.assertTrue(paths[-1].parent.exists())
-                return subprocess.CompletedProcess(command, 0, '', '')
-            if command[3] == 'show-ref':
-                return subprocess.CompletedProcess(command, 0, b'refs', b'')
-            self.assertEqual(command, ['git', '-C', str(paths[-1]), 'log',
-                                       '-z', '--format=%an%x1f%ae',
-                                       'refs/remotes/origin/trunk', '--'])
-            self.assertFalse(kwargs['text'])
-            return subprocess.CompletedProcess(command, 0,
-                                               b'Owner\x1fa@b\0Real\x1fr@e\0Real\x1fr@e\0', b'')
-
-        with mock.patch.object(popularity.subprocess, 'run', side_effect=git):
-            for _ in range(2):
-                self.assertEqual(popularity.outsider_commits(repo(), USER, set()), 2)
-        self.assertNotEqual(paths[0], paths[1])
-        self.assertTrue(all(not path.parent.exists() for path in paths))
+    def test_real_commits_only_bare_clone_reads_the_working_tree_clones_authors(self):
+        mailmap = b'Owner <42+Owner@users.noreply.github.com> <real@example.org>\n'
+        with _ghw_temp.tempdir() as directory, _ghw_temp.tempdir() as scratch:
+            repository = git_repository(Path(directory) / 'h.git', 'Real', 'Owner', 'Else', mailmap=mailmap)
+            old = str(Path(directory) / 'old')  # The blobless working-tree clone this one replaced.
+            subprocess.run(['git', 'clone', '--filter=blob:none', '--single-branch', '--',
+                            repository['clone_url'], old], check=True, capture_output=True)
+            log = subprocess.run(['git', '-C', old, 'log', '-z', '--format=%an%x1f%ae', 'refs/remotes/origin/trunk',
+                                  '--'], check=True, capture_output=True).stdout
+            with mock.patch.object(tempfile, 'tempdir', scratch), \
+                    mock.patch.object(popularity.subprocess, 'run', wraps=subprocess.run) as run, \
+                    mock.patch.object(popularity, 'parse_authors', wraps=popularity.parse_authors) as parse:
+                self.assertEqual(popularity.outsider_commits(repository, USER, set()), 2)
+            self.assertEqual(parse.call_args.args[0], log)
+            self.assertEqual(run.call_args_list[0].args[0][:5], ['git', 'clone', '--bare', '--filter=tree:0', '--single-branch'])
+            self.assertEqual(run.call_args_list[-1].args[0][3:], ['log', '--no-use-mailmap', '-z', '--format=%an%x1f%ae', 'refs/heads/trunk', '--'])
+            self.assertEqual(list(Path(scratch).iterdir()), [])
 
     def test_git_failures_name_repo_and_clean_temp(self):
         paths = []
