@@ -44,6 +44,11 @@ Environment=GH_WIDGETS_SHARE_DIR=/var/lib/gh-widgets/share/%n
 # unchanged resource answers 304 and spends no quota. Popularity's REST
 # reads of public listings share the one file and rewrite it each run.
 Environment=GH_WIDGETS_REST_CACHE=/var/lib/gh-widgets/rest-cache.json
+# One bare copy per external repo the live-code pass counts, kept between runs
+# and fetched forward when its head moves. The resync unit shares it; a copy
+# the other unit holds is left alone and that run clones to scratch instead.
+# GH_WIDGETS_IMPACT_CLONE_BUDGET_MB (default 4096) bounds it after each pass.
+Environment=GH_WIDGETS_IMPACT_CLONE_DIR=/var/lib/gh-widgets/clones
 StateDirectory=gh-widgets
 # systemd resets this directory's mode at each start, so declare it here.
 StateDirectoryMode=0700
@@ -58,8 +63,9 @@ UMask=0077
 # The runner retains the opt-in orgs-lookup timing journal line.
 ExecStart=/bin/bash /usr/local/bin/run-gh-widgets.sh normal
 
-# Covers all five renderers. The blame pass dominates: it re-clones and
-# re-blames every external repo whose default-branch HEAD moved.
+# Covers all five renderers. The blame pass dominates: it fetches and re-blames
+# every external repo whose default-branch HEAD moved, cloning only one that has
+# no usable kept copy.
 TimeoutStartSec=5400
 Nice=12
 StandardOutput=journal
@@ -69,9 +75,9 @@ StandardError=journal
 # the `CPU:` and `Mem peak:` lines systemd already shows (CPU and memory
 # accounting are on by default on this box, I/O and IP are not).
 #
-# Both are worth having here: the blame pass full-clones every external repo
-# whose HEAD moved, so this unit is unusually heavy on both disk and network
-# for something that renders every card.
+# Both are worth having here: the blame pass fetches every external repo whose
+# HEAD moved and clones each one without a usable kept copy, so this unit is
+# heavy on disk and network for something that renders every card.
 #
 # Caveats, so the numbers are not over-read:
 #   IOAccounting counts actual block-device I/O via the cgroup io controller,

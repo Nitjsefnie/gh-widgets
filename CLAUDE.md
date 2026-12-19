@@ -140,6 +140,31 @@ Impact and responsiveness reuse it only for the same account and systemd
 invocation. Missing or invalid shares fetch live and log the reason; with the
 variable unset all renderers retain their standalone live-fetch behavior.
 
+**Kept impact clones.** Both units set `GH_WIDGETS_IMPACT_CLONE_DIR` to
+`/var/lib/gh-widgets/clones`, which holds one bare single-branch copy per
+counted external repo (`<owner>__<name>.git`, full history and blobs). A repo
+whose head moved is fetched forward with `+refs/heads/<branch>:refs/heads/<branch>`
+and counted in place, starting no `clone`. A copy that is missing, whose branch
+ref does not resolve, whose fetch fails or does not fast-forward that branch (a
+force-push, a renamed or changed default branch, a deleted source), or that
+cannot reach the wanted head is replaced in the same run by a fresh clone built
+in scratch beside it and renamed in. A failed replacement keeps the old count
+and leaves no copy. Each copy is used only under its owner lock: when the
+hourly and weekly units overlap, the one that finds a copy locked clones that
+repo to scratch and leaves the copy alone. `--resync` clones every counted repo
+afresh and replaces its copy. After each pass `GH_WIDGETS_IMPACT_CLONE_BUDGET_MB`
+bounds the directory, evicting copies of repos no longer counted first, then the
+least recently used, never a locked one. Its default of 4096 MiB holds a day's
+moved set with room to spare: one day of this deployment's hourly runs cloned
+22 distinct repos, and a measured run fetched about 760 MiB for 7 of them, about
+110 MiB each. Every copy is cloned with `gc.auto=0` and `maintenance.auto=false`,
+so no git process outlives a render; the weekly resync's replacement bounds
+pack growth. With the variable unset or empty (the audit workflows), every
+clone is scratch, removed after counting. Counting a bare copy reads
+`.gitattributes` and `.mailmap` from the counted commit
+(`git --attr-source=HEAD`, HEAD detached there), so it needs git 2.41 or newer
+and refuses to run on an older git.
+
 **Acquisition overlap.** `ghwidgets_share.MAX_IN_FLIGHT = 2` is the fixed
 per-process request cap; `limited_request` also accepts REST callables. Profile
 walks overlap independently; impact overlaps total groups after the PR/issue
