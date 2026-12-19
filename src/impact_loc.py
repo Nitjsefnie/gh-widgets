@@ -255,6 +255,7 @@ def _run_bounded(cmd, *, cwd=None, timeout=600):
     with common.timing.track('process', program), tempfile.TemporaryFile() as errors, \
             subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE,
                              stderr=errors,
+                             env={**{k: v for k, v in os.environ.items() if k not in ("LC_ALL", "LANGUAGE")}, "LC_MESSAGES": "C"},
                              start_new_session=os.name == "posix") as proc:
         output = bytearray()
         deadline = time.monotonic() + timeout
@@ -294,8 +295,8 @@ def _run_bounded(cmd, *, cwd=None, timeout=600):
             if overflow.is_set():
                 raise RuntimeError(f"{cmd[0]} output exceeded {limit}-byte cap")
         errors.seek(0)
-        # git grep reports an unreadable object only on stderr and exits 0, silently dropping the file.
-        failed = any(line.startswith((b"error: ", b"fatal: ")) for line in errors)
+        # git grep reports an unreadable object only on stderr and exits 0, silently dropping the file; LC_MESSAGES=C keeps the prefixes English.
+        failed = any(line.startswith((b"error: ", b"fatal: ")) for line in errors.read(limit).splitlines())
         return subprocess.CompletedProcess(cmd, 128 if failed else proc.returncode, bytes(output))
 
 

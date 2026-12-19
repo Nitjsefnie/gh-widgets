@@ -893,15 +893,10 @@ class TestBoundedGitOutput(unittest.TestCase):
                 impact_loc.git_out(self.dest, "status")
         self.assertEqual(raised.exception.returncode, 97)
 
-    def test_clone_lookahead_is_clamped_above_eight(self):
-        with mock.patch.dict(os.environ, {"GH_WIDGETS_CLONE_LOOKAHEAD": "100000"}):
-            self.assertEqual(impact_loc.clone_lookahead(), 16)
-
-    def test_clone_lookahead_keeps_normal_values_and_default(self):
-        with mock.patch.dict(os.environ, {"GH_WIDGETS_CLONE_LOOKAHEAD": "8"}):
-            self.assertEqual(impact_loc.clone_lookahead(), 8)
-        with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(impact_loc.clone_lookahead(), 3)
+    def test_clone_lookahead_is_clamped_to_one_through_sixteen_and_defaults_to_three(self):
+        for raw, expected in (("100000", 16), ("8", 8), ("0", 1), ("-5", 1), (None, 3)):
+            with self.subTest(raw=raw), mock.patch.dict(os.environ, {"GH_WIDGETS_CLONE_LOOKAHEAD": raw} if raw else {}, clear=raw is None):
+                self.assertEqual(impact_loc.clone_lookahead(), expected)
 
 
 if __name__ == "__main__":

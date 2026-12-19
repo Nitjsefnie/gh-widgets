@@ -50,7 +50,7 @@ class KeptCopies(unittest.TestCase):
         # The pin predates the tip's binary rule and its .mailmap, so each must be read from the counted commit.
         self.pin = commit(self.src, "old@example.com", {"old.txt": b"o\n"})
         self.tip = commit(self.src, "them@example.com", {".gitattributes": b"zero.dat diff\nbin.txt binary\n", ".mailmap": b"Us <us@example.com> <old@example.com>\n"})
-        self.kept, self.commands = self.tmp / "kept" / "outside__project.git", []
+        self.kept, self.commands, self.entry = self.tmp / "kept" / "outside__project.git", [], {}
         env = {"GH_WIDGETS_CLONE_SOURCE_DIR": str(self.src.parent), "GH_WIDGETS_IMPACT_CLONE_DIR": str(self.kept.parent)}
         self.enterContext(mock.patch.dict(os.environ, env))
         self.enterContext(mock.patch.object(impact_loc, "BLAME_METHOD", "targeted"))
@@ -62,8 +62,8 @@ class KeptCopies(unittest.TestCase):
         # Every clone, fetch and HEAD update runs under the clone deadline and process registry.
         with mock.patch.object(impact_clone, "_run_clone_command", side_effect=lambda cmd, timeout: self.assertEqual(timeout, 300) or self.commands.append(cmd) or real(cmd, timeout)), \
                 mock.patch.dict(os.environ, {"GH_WIDGETS_IMPACT_REPO_PINS": str(manifest) if pin else ""}), contextlib.redirect_stdout(io.StringIO()):
-            entry = impact_loc.update_loc({REPO}, totals, cached or {}, resync, US)[REPO]
-        return (entry.get("ours"), entry.get("total")), [cmd for cmd in self.commands if "clone" in cmd]
+            self.entry = impact_loc.update_loc({REPO}, totals, cached or {}, resync, US)[REPO]
+        return (self.entry.get("ours"), self.entry.get("total")), [cmd for cmd in self.commands if "clone" in cmd]
 
     def kept_head(self):
         return _git(self.kept, "rev-parse", "HEAD").strip()
@@ -122,6 +122,20 @@ class KeptCopies(unittest.TestCase):
         (self.src / ".git").rename(self.src / "gone")
         counts, clones = self.run_pass("f" * 40, {REPO: {"ours": 5, "total": 11, "branch": "main", "head": self.tip}})
         self.assertEqual((counts, len(clones), [path.name for path in self.kept.parent.iterdir()]), ((5, 11), 1, [self.kept.name + ".owner.lock"]))
+
+    def test_a_copy_that_never_counts_is_recloned_once_and_then_fails_as_a_scratch_count_does(self):
+        self.run_pass(self.tip)
+        for cached in ({REPO: {"ours": 5, "total": 11, "branch": "main", "head": self.tip}}, None):
+            with mock.patch.object(impact_loc, "counts_for", side_effect=RuntimeError("never counts")) as count:
+                counts, clones = self.run_pass(self.pin, cached)
+            expected = ((5, 11), False) if cached else ((None, None), True)  # the old count kept, else an error entry
+            self.assertEqual((counts, "never counts" in self.entry.get("error", ""), len(clones), count.call_count), (*expected, 1, 2))
+
+    def test_git_messages_stay_untranslated_and_a_fatal_line_fails_the_command(self):
+        child = "import os, sys; print(sorted((k, v) for k, v in os.environ.items() if k in ('LC_ALL', 'LANGUAGE', 'LC_MESSAGES'))); sys.stderr.write('fatal: gone\\n')"
+        with mock.patch.dict(os.environ, {"LC_ALL": "de_DE.UTF-8", "LANGUAGE": "de", "LC_MESSAGES": "de_DE.UTF-8"}):
+            result = getattr(impact_loc, "_run_bounded")([sys.executable, "-c", child], timeout=60)
+        self.assertEqual((result.returncode, result.stdout.strip()), (128, b"[('LC_MESSAGES', 'C')]"))
 
     def test_a_copy_the_other_unit_holds_is_left_alone_for_scratch(self):
         self.run_pass(self.pin)
