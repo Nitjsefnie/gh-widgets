@@ -372,8 +372,10 @@ not the raw checkout or view counts. Traffic requires push access to every
 eligible repository; an unreadable endpoint (including HTTP 403) fails the
 whole run with the repository named, leaving the previous SVG intact.
 
-Outsider commits are counted from a fresh blobless, single-branch clone of
-each repository's **default branch**, removed after the count. An author is
+Outsider commits are counted from a fresh bare, commits-only
+(`--filter=tree:0`), single-branch clone of each repository's **default
+branch**, removed after the count; it writes no working tree and fetches no
+trees or file contents. An author is
 excluded when their lowercased email exactly matches one of your GitHub
 noreply addresses (with or without your numeric account id), an additive
 `GH_WIDGETS_GH_EXTRA_EMAILS` address, the public/profile email returned by `GET /user`,

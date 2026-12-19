@@ -109,7 +109,8 @@ def outsider_commits(repository, user, emails):
     with tempfile.TemporaryDirectory(prefix='ghwidgets-popularity-') as directory:
         clone = str(Path(directory) / 'repo')
         try:
-            common.run_process(['git', 'clone', '--filter=blob:none', '--single-branch',
+            # Bare and commits-only: the log reads authors, never a tree or a blob.
+            common.run_process(['git', 'clone', '--bare', '--filter=tree:0', '--single-branch',
                                 '--', repository['clone_url'], clone],
                                check=True, capture_output=True)
             refs = common.run_process(['git', '-C', clone, 'show-ref', '--head'],
@@ -124,9 +125,10 @@ def outsider_commits(repository, user, emails):
                     raise RuntimeError(f'{name}: empty clone but remote has history')
                 return 0
             refs.check_returncode()
-            branch = 'refs/remotes/origin/' + repository['default_branch']
-            log = common.run_process(['git', '-C', clone, 'log', '-z', '--format=%an%x1f%ae',
-                                      branch, '--'],
+            branch = 'refs/heads/' + repository['default_branch']
+            # %an/%ae ignore .mailmap, and reading it would lazily fetch HEAD's tree.
+            log = common.run_process(['git', '-C', clone, 'log', '--no-use-mailmap', '-z',
+                                      '--format=%an%x1f%ae', branch, '--'],
                                      check=True, capture_output=True, text=False)
         except (OSError, subprocess.CalledProcessError) as exc:
             raise RuntimeError(f'{name}: git clone/history failed: {exc}') from exc
