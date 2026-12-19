@@ -154,8 +154,11 @@ run clones the repository to scratch instead. After each pass the directory is
 held to `GH_WIDGETS_IMPACT_CLONE_BUDGET_MB` (default `4096`), evicting copies
 of repositories no longer counted first and then the least recently used. The
 copies run no automatic gc or maintenance, so no git process outlives a run,
-and keep fetched objects in packs. A copy whose count fails, as one with an
-unreadable object does, is cloned afresh once in the same run.
+and keep fetched objects in packs. A copy whose count fails is cloned afresh
+once in the same run. Under `targeted` (the default) and `both`, a count fails
+on any unreadable object, because git's untranslated `error:` and `fatal:`
+lines fail it; git-fame's own blame (`fame`) swallows those errors, so `fame`
+alone can still undercount a damaged copy.
 Both units in `units/` use `/var/lib/gh-widgets/clones`.
 
 ## Tuning the responsiveness score (`src/render-responsiveness.py`)
