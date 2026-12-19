@@ -250,7 +250,7 @@ class TestScratchLifecycle(unittest.TestCase):
         paths["bin_dir"].mkdir()
         paths["signals"].mkdir()
         fake_git = paths["bin_dir"] / "git"
-        expected = ["-c", "pack.threads=1", "-c", "pack.windowMemory=32m", "clone", "--bare", "--single-branch", "--config", "gc.auto=0", "--config", "maintenance.auto=false", str(paths["mirror"])]
+        expected = ["-c", "pack.threads=1", "-c", "pack.windowMemory=32m", "clone", "--bare", "--single-branch", "--config", "gc.auto=0", "--config", "maintenance.auto=false", "--config", "fetch.unpackLimit=1", str(paths["mirror"])]
         fake_git.write_text(
             f"#!{sys.executable}\n"
             "import os, sys, time\n"
@@ -340,7 +340,7 @@ class TestScratchLifecycle(unittest.TestCase):
         _driver, env, paths = self.make_paused_clone_renderer()
         env["GHW_FAKE_GIT_MAX_LIFE"] = str(lifetime)
         fake_git = paths["bin_dir"] / "git"
-        expected = ["-c", "pack.threads=1", "-c", "pack.windowMemory=32m", "clone", "--bare", "--single-branch", "--config", "gc.auto=0", "--config", "maintenance.auto=false", str(paths["mirror"])]
+        expected = ["-c", "pack.threads=1", "-c", "pack.windowMemory=32m", "clone", "--bare", "--single-branch", "--config", "gc.auto=0", "--config", "maintenance.auto=false", "--config", "fetch.unpackLimit=1", str(paths["mirror"])]
         destination = paths["scratch_root"] / "impact-fame-clock"
 
         class FakeClock:
@@ -537,16 +537,12 @@ class TestScratchLifecycle(unittest.TestCase):
             finally:
                 self.stop_test_processes(renderer, child_pid, paths["release"])
 
-    def test_fake_git_shim_stays_alive_inside_configured_lifetime(self):
+    def test_fake_git_shim_sleeps_inside_and_exits_at_its_configured_lifetime(self):
         clock = self.run_fake_git_with_clock(lifetime=4)
 
         self.assertTrue(
             any(start < 4 for start, _seconds in clock.sleeps),
             "fake git shim exited before sleeping inside its configured lifetime")
-
-    def test_fake_git_shim_exits_at_configured_lifetime(self):
-        clock = self.run_fake_git_with_clock(lifetime=4)
-
         self.assertEqual(
             clock.now, 4,
             "fake git shim did not exit when its configured lifetime elapsed")
@@ -563,7 +559,7 @@ class TestScratchLifecycle(unittest.TestCase):
         dest_file = self.tmp / "clone.dest"
         late_file = self.tmp / "late-write"
         fake_git = bin_dir / "git"
-        expected_prefix = ["-c", "pack.threads=1", "-c", "pack.windowMemory=32m", "clone", "--bare", "--single-branch", "--config", "gc.auto=0", "--config", "maintenance.auto=false", str(mirror_root / "offline__repo")]
+        expected_prefix = ["-c", "pack.threads=1", "-c", "pack.windowMemory=32m", "clone", "--bare", "--single-branch", "--config", "gc.auto=0", "--config", "maintenance.auto=false", "--config", "fetch.unpackLimit=1", str(mirror_root / "offline__repo")]
         fake_git.write_text(
             f"#!{sys.executable}\n"
             "import os, signal, sys, time\n"
@@ -679,12 +675,13 @@ class TestScratchLifecycle(unittest.TestCase):
         # Scratch also lives in the kept-copy directory, where a replacement is built.
         scratch_root, kept_root = self.tmp / "tmp", self.tmp / "kept"
         old, kept_old = scratch_root / "impact-fame-old", kept_root / "impact-fame-old"
+        kept_copy = kept_root / "outside__project.git"  # old and unlocked, but a kept copy, never scratch
         inflight = scratch_root / "impact-fame-inflight"
         recent = scratch_root / "impact-fame-recent"
-        for path in (old, kept_old, inflight, recent):
+        for path in (old, kept_old, kept_copy, inflight, recent):
             path.mkdir(parents=True)
         old_time = time.time() - 2 * 60 * 60
-        for path in (old, kept_old, inflight):
+        for path in (old, kept_old, kept_copy, inflight):
             os.utime(path, (old_time, old_time))
         registry = {inflight}
 
@@ -693,7 +690,7 @@ class TestScratchLifecycle(unittest.TestCase):
                 mock.patch.dict(os.environ, {"GH_WIDGETS_IMPACT_SCRATCH_MAX_AGE_HOURS": "1", "GH_WIDGETS_IMPACT_CLONE_DIR": str(kept_root)}):
             impact_loc.blame_moved([], {}, set(), prefetch_fn=lambda _moved: iter(()))
 
-        self.assertEqual([path.exists() for path in (old, kept_old, inflight, recent)], [False, False, True, True])
+        self.assertEqual([path.exists() for path in (old, kept_old, kept_copy, inflight, recent)], [False, False, True, True, True])
 
     def test_scavenger_preserves_live_process_scratch_and_removes_abandoned(self):
         scratch_root = self.tmp / "tmp"

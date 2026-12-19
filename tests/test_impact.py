@@ -192,19 +192,6 @@ class TestPrefetchedClones(unittest.TestCase):
     # A repo whose clone fails must hand its error over and keep the prefetch
     # chain running, or one dead repo serialises every repo after it.
 
-    def test_yields_every_repo_in_order(self):
-        seen = []
-        with mock.patch.object(render_impact, "clone_repo",
-                               side_effect=lambda *a: 0.5) as cl:
-            for repo, _t, dest, clone_s, _wait, err in \
-                    render_impact.prefetched_clones(fake_moved(5)):
-                seen.append(repo)
-                self.assertIsNone(err)
-                self.assertEqual(clone_s, 0.5)
-                impact_clone.remove_scratch_dir(dest)
-        self.assertEqual(seen, [f"o/r{i}" for i in range(5)])
-        self.assertEqual(cl.call_count, 5)
-
     def test_clone_runs_ahead_of_the_consumer(self):
         # The generator submits the next clone before yielding, so the worker may
         # not have entered clone_repo yet: poll for the count instead of asserting.
@@ -231,23 +218,21 @@ class TestPrefetchedClones(unittest.TestCase):
                                  f"prefetch did not run ahead at {i}")
                 impact_clone.remove_scratch_dir(dest)
 
-    def test_clone_failure_is_handed_over_not_raised(self):
+    def test_every_repo_is_yielded_in_order_and_a_failed_clone_is_handed_over(self):
         def flaky(repo, *_a):
             if repo == "o/r1":
                 raise RuntimeError("clone_failed")
             return 0.1
 
-        errs, seen = {}, []
-        with mock.patch.object(render_impact, "clone_repo", side_effect=flaky):
-            for repo, _t, dest, _c, _w, err in \
-                    render_impact.prefetched_clones(fake_moved(4)):
-                seen.append(repo)
+        seen, errs = [], {}
+        with mock.patch.object(render_impact, "clone_repo", side_effect=flaky) as cl:
+            for repo, _t, dest, clone_s, _wait, err in render_impact.prefetched_clones(fake_moved(5)):
+                seen.append((repo, clone_s))
                 if err is not None:
                     errs[repo] = str(err)
                 impact_clone.remove_scratch_dir(dest)
-        self.assertEqual(seen, [f"o/r{i}" for i in range(4)],
-                         "a failed clone must not stop the chain")
-        self.assertEqual(list(errs), ["o/r1"])
+        self.assertEqual(seen, [(f"o/r{i}", 0.0 if i == 1 else 0.1) for i in range(5)], "a failed clone must not stop the chain")
+        self.assertEqual((errs, cl.call_count), ({"o/r1": "clone_failed"}, 5))
 
     def test_abandoning_the_generator_leaves_no_directories(self):
         made = []

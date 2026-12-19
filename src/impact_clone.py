@@ -166,11 +166,11 @@ def fresh_clone(repo, branch, dest, head):
     # throughput of more threads or a bigger delta window is already provided by
     # GH_WIDGETS_CLONE_LOOKAHEAD concurrent clones, and each thread holds its own window.
     source, branch_args = clone_source(repo, branch)
-    # Persisted in the copy: no gc or maintenance outlives the run.
+    # Persisted: no gc outlives the run, and fetches land in fsynced packs.
     cmd = ["git",
            "-c", f"pack.threads={common.env_float('GH_WIDGETS_CLONE_PACK_THREADS', 1):.0f}",
            "-c", f"pack.windowMemory={int(common.env_float('GH_WIDGETS_CLONE_WINDOW_MB', 32))}m",
-           "clone", "--bare", "--single-branch", "--config", "gc.auto=0", "--config", "maintenance.auto=false",
+           "clone", "--bare", "--single-branch", "--config", "gc.auto=0", "--config", "maintenance.auto=false", "--config", "fetch.unpackLimit=1",
            *branch_args, source, str(dest)]
     r = _run_clone_command(cmd, timeout=300)
     if r.returncode != 0 or not dest.exists():
@@ -199,6 +199,18 @@ def clone_repo(repo, branch, dest, head=None):
     elif FRESH_CLONES or not fast_forwarded(repo, branch, dest, head):
         discard_kept(dest, lambda scratch: fresh_clone(repo, branch, scratch, head))
     return time.monotonic() - t0
+
+
+def recount_on_failure(t, count, repo, dest, *args, **kwargs):
+    # A kept copy that fails its count is cloned afresh once and counted again.
+    try:
+        return count(repo, dest, *args, **kwargs)
+    except Exception as exc:  # pylint: disable=broad-except
+        if dest not in _KEPT_LOCKS:
+            raise
+        print(f"kept-copy: {repo} failed its count ({str(exc)[:60]}); cloning it afresh", flush=True)
+    discard_kept(dest, lambda scratch: fresh_clone(repo, t["branch"], scratch, t.get("head")))
+    return count(repo, dest, *args, **kwargs)
 
 
 def discard_kept(kept, rebuild=None):
@@ -346,22 +358,18 @@ def kept_root():
 
 def claim_clone_dir(repo):
     # A copy whose lock another run holds is left alone, and its repo cloned to scratch.
-    root = kept_root()
-    if root is not None:
+    if (root := kept_root()) is not None:
         kept = root / f"{repo.replace('/', '__')}.git"
-        try:
+        with contextlib.suppress(OSError):
             root.mkdir(parents=True, exist_ok=True)
             _KEPT_LOCKS[kept] = _acquire_scratch_owner_lock(kept, create=True)
             return kept
-        except OSError:
-            pass
     return new_scratch_dir()
 
 
 def evict_kept_copies(counted):
     # Uncounted copies first, then least recently used; a locked copy is another run's.
-    root = kept_root()
-    if root is None:
+    if (root := kept_root()) is None:
         return
     budget = common.env_float("GH_WIDGETS_IMPACT_CLONE_BUDGET_MB", 4096) * 1024 * 1024
     names = {repo.replace("/", "__") + ".git" for repo in counted}
@@ -380,9 +388,11 @@ def evict_kept_copies(counted):
             continue
         try:
             discard_kept(kept)
+            total -= size
+        except OSError as exc:
+            print(f"kept-copy: could not evict {kept.name}: {exc}", flush=True)
         finally:
             _release_scratch_owner_lock(lock)
-        total -= size
 
 
 def _handle_scratch_signal(signum, _frame):
@@ -431,10 +441,8 @@ def scavenge_scratch_dirs():
 
 
 def prefetched_clones(moved, depth=None, *, clone_fn=None, lookahead_fn=None):  # pylint: disable=too-many-locals
-    if clone_fn is None:
-        clone_fn = clone_repo
-    if lookahead_fn is None:
-        lookahead_fn = clone_lookahead
+    clone_fn = clone_fn or clone_repo
+    lookahead_fn = lookahead_fn or clone_lookahead
     depth = lookahead_fn() if depth is None else depth
     pool = futures.ThreadPoolExecutor(max_workers=depth,
                                       thread_name_prefix="prefetch")
