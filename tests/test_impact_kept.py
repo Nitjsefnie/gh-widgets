@@ -45,11 +45,11 @@ class KeptCopies(unittest.TestCase):
         self.src = self.tmp / "mirrors" / "outside__project"
         _git(self.tmp, "init", "-q", "-b", "main", str(self.src))
         _config(self.src)
-        commit(self.src, "them@example.com", {".gitattributes": b"nul.dat diff\n", "plain.txt": b"a\nb\nc\n"})
-        commit(self.src, "us@example.com", {"ours.txt": b"1\n2\n", "bin.txt": b"x\ny\n", "nul.dat": b"p\0q\nr\n"})
+        commit(self.src, "them@example.com", {".gitattributes": b"zero.dat diff\n", "plain.txt": b"a\nb\nc\n"})
+        commit(self.src, "us@example.com", {"ours.txt": b"1\n2\n", "bin.txt": b"x\ny\n", "zero.dat": b"p\0q\nr\n"})
         # The pin predates the tip's binary rule and its .mailmap, so each must be read from the counted commit.
         self.pin = commit(self.src, "old@example.com", {"old.txt": b"o\n"})
-        self.tip = commit(self.src, "them@example.com", {".gitattributes": b"nul.dat diff\nbin.txt binary\n", ".mailmap": b"Us <us@example.com> <old@example.com>\n"})
+        self.tip = commit(self.src, "them@example.com", {".gitattributes": b"zero.dat diff\nbin.txt binary\n", ".mailmap": b"Us <us@example.com> <old@example.com>\n"})
         self.kept = self.tmp / "kept" / "outside__project.git"
         env = {"GH_WIDGETS_CLONE_SOURCE_DIR": str(self.src.parent), "GH_WIDGETS_IMPACT_CLONE_DIR": str(self.kept.parent)}
         self.enterContext(mock.patch.dict(os.environ, env))
