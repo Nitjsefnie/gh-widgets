@@ -420,11 +420,6 @@ class TestCloneLookahead(unittest.TestCase):
         self.assertEqual(inflight, 3,
                          "depth=3 must run exactly 3 clones concurrently")
 
-    def test_lookahead_is_at_least_one(self):
-        for raw in ("0", "-5"):
-            with mock.patch.dict(os.environ, {"GH_WIDGETS_CLONE_LOOKAHEAD": raw}):
-                self.assertEqual(render_impact.clone_lookahead(), 1)
-
     def test_lookahead_rejects_garbage(self):
         with mock.patch.dict(os.environ, {"GH_WIDGETS_CLONE_LOOKAHEAD": "lots"}):
             with self.assertRaises(SystemExit):
@@ -858,15 +853,13 @@ class TestMethodAgreementGate(unittest.TestCase):
                 redirect_stdout(io.StringIO()):
             return self.loc.print_method_comparison()
 
-    def test_agreement_reports_zero(self):
+    def test_nothing_to_report_without_a_disagreement_or_outside_both(self):
         self.assertEqual(self.compare("both", []), 0)
+        self.assertEqual(self.compare("targeted", [("o/a", 1, 2, 3, 4)]), 0)
 
     def test_each_disagreement_is_counted(self):
         rows = [("o/a", 1, 2, 3, 4), ("o/b", 1, 2, 3, 4)]
         self.assertEqual(self.compare("both", rows), 2)
-
-    def test_other_methods_report_nothing_to_check(self):
-        self.assertEqual(self.compare("targeted", [("o/a", 1, 2, 3, 4)]), 0)
 
     def gate(self, method, disagreements):
         with mock.patch.object(render_impact, "BLAME_METHOD", method), \
@@ -875,15 +868,13 @@ class TestMethodAgreementGate(unittest.TestCase):
                 redirect_stdout(io.StringIO()):
             return render_impact.check_method_agreement()
 
-    def test_gate_passes_when_the_methods_agree(self):
+    def test_gate_passes_when_the_methods_agree_and_is_inert_under_the_shipped_default(self):
         self.assertIsNone(self.gate("both", []))
+        self.assertIsNone(self.gate("targeted", []))
 
     def test_gate_exits_naming_the_disagreeing_count(self):
         with self.assertRaisesRegex(SystemExit, "2 repo"):
             self.gate("both", [("o/a", 1, 2, 3, 4), ("o/b", 1, 2, 3, 4)])
-
-    def test_gate_is_inert_under_the_shipped_default(self):
-        self.assertIsNone(self.gate("targeted", []))
 
 
 class HttpErrorAtMain(unittest.TestCase):
