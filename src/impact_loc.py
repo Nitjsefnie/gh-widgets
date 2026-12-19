@@ -60,6 +60,7 @@ def _load_sibling(name):
 
 
 impact_clone = _load_sibling("impact_clone")
+impact_pins = _load_sibling("impact_pins")
 # Re-exports the renderer and its tests reach through this module.
 _CLONE_PROCESSES = getattr(impact_clone, "_CLONE_PROCESSES")
 _CLONE_STARTING = getattr(impact_clone, "_CLONE_STARTING")
@@ -79,10 +80,9 @@ _SCRATCH_OWNER_LOCK_SUFFIX = getattr(impact_clone, "_SCRATCH_OWNER_LOCK_SUFFIX")
 _scratch_owner_lock_path = getattr(impact_clone, "_scratch_owner_lock_path")
 _acquire_scratch_owner_lock = getattr(impact_clone, "_acquire_scratch_owner_lock")
 _release_scratch_owner_lock = getattr(impact_clone, "_release_scratch_owner_lock")
-_retry_readonly_scratch_removal = getattr(
-    impact_clone, "_retry_readonly_scratch_removal")
+_retry_readonly_scratch_removal = getattr(impact_clone, "_retry_readonly_scratch_removal")
 _handle_scratch_signal = getattr(impact_clone, "_handle_scratch_signal")
-load_repo_pins = impact_clone.load_repo_pins
+load_repo_pins = impact_pins.load_repo_pins
 checkout_pin = impact_clone.checkout_pin
 clone_repo = impact_clone.clone_repo
 clone_lookahead = impact_clone.clone_lookahead
@@ -105,6 +105,7 @@ def configure(common_module: Any) -> None:
     global common
     common = common_module
     impact_clone.configure(common_module)
+    impact_pins.configure(common_module)
 
 
 def check_git_fame():
@@ -493,13 +494,12 @@ def print_method_comparison():
     return len(_DISAGREEMENTS)
 
 
-def update_loc(candidate_repos, totals, cached_ourloc, resync, emails,
-               *, blame_fn=None):
+def update_loc(candidate_repos, totals, cached_ourloc, resync, emails, *, blame_fn=None):
     if blame_fn is None:
         blame_fn = blame_moved
     ourloc = dict(cached_ourloc)
     pins = load_repo_pins()
-    shard = impact_clone.selected_shard(pins)
+    shard = impact_pins.selected_shard(pins)
     moved = []
     for repo in sorted(candidate_repos):
         t = totals.get(repo)

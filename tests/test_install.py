@@ -24,6 +24,7 @@ RENDERER_SOURCES = {
     "src/ghwidgets_journal.py": "ghwidgets_journal.py",
     "src/ghwidgets_share.py": "ghwidgets_share.py",
     "src/impact_clone.py": "impact_clone.py",
+    "src/impact_pins.py": "impact_pins.py",
     "ghwidgets_data.py": "ghwidgets_data.py",
 }
 UNIT_NAMES = (

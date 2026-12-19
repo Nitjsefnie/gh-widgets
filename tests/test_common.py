@@ -69,7 +69,7 @@ class CommonModuleExports(unittest.TestCase):
             from pathlib import Path
 
             root = Path(sys.argv[1]).resolve()
-            names = ('ghwidgets_cache', 'ghwidgets_journal', 'impact_clone')
+            names = ('ghwidgets_cache', 'ghwidgets_journal', 'impact_clone', 'impact_pins')
             assert root not in [Path(p).resolve() for p in sys.path]
             assert all(name not in sys.modules for name in names)
             import_path = list(sys.path)
@@ -91,9 +91,9 @@ class CommonModuleExports(unittest.TestCase):
                     'merge_cache')),
                 (common, 'ghwidgets_journal', (
                     'CacheFallback', 'acquisition', 'take_last_acquisition')),
+                (loc, 'impact_pins', ('load_repo_pins',)),
                 (loc, 'impact_clone', (
-                    'load_repo_pins', 'checkout_pin', 'clone_repo',
-                    'clone_lookahead', 'register_scratch_dir',
+                    'checkout_pin', 'clone_repo', 'clone_lookahead', 'register_scratch_dir',
                     'remove_scratch_dir', 'install_scratch_signal_handlers',
                     'scavenge_scratch_dirs', 'prefetched_clones')),
             )
@@ -111,7 +111,7 @@ class CommonModuleExports(unittest.TestCase):
             assert common.load_cache.__globals__ is vars(cache)
             assert loc.clone_repo.__globals__ is vars(clone)
             loc.configure(common)
-            assert clone.common is common
+            assert clone.common is common and sys.modules['impact_pins'].common is common
             try:
                 with common.acquisition('isolated-phase'):
                     raise ValueError('failure')
