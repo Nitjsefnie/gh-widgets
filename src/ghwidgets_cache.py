@@ -1,12 +1,15 @@
-"""Cache validation, locking, atomic writes and the REST conditional-GET store."""
+"""Cache validation, locking, atomic writes, daily cache copies with the score growth read from them, and the REST conditional-GET store."""
 import contextlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
 import time
 import urllib.error
+from collections import namedtuple
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 # Neither module exists everywhere; with neither, the lock is never held and cache writers fail the run.
@@ -176,12 +179,136 @@ def _write_cache(path, payload):
         tmp.unlink(missing_ok=True)  # a no-op once os.replace has moved it
 
 
-def save_cache(path, payload, timeout=CACHE_LOCK_TIMEOUT):
+def save_cache(path, payload, timeout=CACHE_LOCK_TIMEOUT, daily_copy=False):
     # Raises TimeoutError without the lock and propagates write failures, so a failed save is never silent.
     with cache_lock(path, timeout) as locked:
         if not locked:
             raise TimeoutError(f"cache lock unavailable for {path}")
         _write_cache(path, payload)
+        if daily_copy:
+            _keep_daily_copy(Path(path))
+
+
+HISTORY_DAYS = 7
+SCORE_MAX = 10.0
+SCORE_NAMES = ("pr", "issue", "loc", "responsiveness")
+Grower = namedtuple("Grower", "repo scaled raw pr issue loc responsiveness new baseline_days")
+
+
+def history_dir(path):
+    path = Path(path)
+    return path.with_name(path.stem + "-history")
+
+
+def _dated_copies(directory):
+    copies = []
+    for copy in directory.glob("????-??-??.json"):
+        try:
+            copies.append((date.fromisoformat(copy.stem), copy))
+        except ValueError:
+            continue
+    return sorted(copies)
+
+
+def _keep_daily_copy(path):
+    # The first save of each UTC day is kept; pruning spares the newest copy older than the
+    # week, so a baseline at least HISTORY_DAYS old survives gaps. A failure only warns.
+    directory = history_dir(path)
+    try:
+        directory.mkdir(mode=0o700, exist_ok=True)
+        today = datetime.now(timezone.utc).date()
+        target = directory / f"{today.isoformat()}.json"
+        if not target.exists():
+            fd, tmp_name = tempfile.mkstemp(dir=directory, prefix=target.name + ".", suffix=".tmp")
+            os.close(fd)
+            try:
+                shutil.copyfile(path, tmp_name)
+                os.replace(tmp_name, target)
+            finally:
+                Path(tmp_name).unlink(missing_ok=True)
+        cutoff = today - timedelta(days=HISTORY_DAYS)
+        older = [copy for day, copy in _dated_copies(directory) if day < cutoff]
+        for copy in older[:-1]:
+            copy.unlink()
+    except OSError as exc:
+        print(f"warning: could not keep a daily copy of {path} in {directory}: {exc}",
+              file=sys.stderr)
+
+
+def _leader_scaled(rows):
+    # The cards' anchor: each table's leader reads SCORE_MAX, the rest in proportion.
+    best = max((row.score for row in rows), default=0) or 1
+    return {row.repo: row.score / best * SCORE_MAX for row in rows}
+
+
+def rank_growers(then, now, baseline_days):
+    """Rank every repo on either side by its summed score change, min-max scaled to 0-SCORE_MAX.
+
+    `then` and `now` map each SCORE_NAMES entry to {repo: displayed score}; a missing score is 0.
+    No spread (no repo, one repo, all equal) is no ranking.
+    """
+    repos = {repo for side in (then, now) for name in SCORE_NAMES for repo in side.get(name, {})}
+    deltas = {repo: [now.get(name, {}).get(repo, 0) - then.get(name, {}).get(repo, 0)
+                     for name in SCORE_NAMES] for repo in repos}
+    raws = {repo: sum(values) for repo, values in deltas.items()}
+    low, high = min(raws.values(), default=0), max(raws.values(), default=0)
+    if high == low:
+        return []
+    rows = [Grower._make([repo, (raw - low) / (high - low) * SCORE_MAX, raw, *deltas[repo],
+                          not any(repo in then.get(name, {}) for name in SCORE_NAMES), baseline_days])
+            for repo, raw in raws.items()]
+    return sorted(rows, key=lambda row: (-row.scaled, row.repo))
+
+
+def _scored_record(path, load, card_scores):
+    # An unreadable or unscorable record is skipped with a warning; the ranking reads the rest.
+    try:
+        cache = load(path)
+        if not cache:
+            return None
+        at = datetime.fromisoformat(cache["fetched_at"])
+        return at, {name: _leader_scaled(rows) for name, rows in card_scores(cache, at).items()}
+    except (OSError, AttributeError, KeyError, TypeError, ValueError) as exc:
+        print(f"warning: skipping {path}: {exc}", file=sys.stderr)
+        return None
+
+
+def score_growers(path, load, card_scores):
+    """Growers between the live cache and its baseline copy; reads only, never writes.
+
+    The baseline is the newest daily copy fetched at least HISTORY_DAYS before the live cache,
+    else the oldest. `card_scores(cache, at)` returns each SCORE_NAMES table's rows at time `at`.
+    """
+    live = _scored_record(path, load, card_scores)
+    if live is None:
+        return []
+    target = live[0] - timedelta(days=HISTORY_DAYS)
+    baseline = None
+    for _, copy in reversed(_dated_copies(history_dir(path))):
+        record = _scored_record(copy, load, card_scores)
+        if record is not None:
+            baseline = record
+            if record[0] <= target:
+                break
+    if baseline is None:
+        return []
+    return rank_growers(baseline[1], live[1], (live[0] - baseline[0]).total_seconds() / 86400)
+
+
+def print_score_growers(rows, path):
+    if not rows and not _dated_copies(history_dir(path)):
+        print(f"no score ranking: no score snapshot yet in {history_dir(path)}")
+        return
+    if not rows:
+        print("no score ranking: no readable live cache, or no two repos' summed changes differ")
+        return
+    days = rows[0].baseline_days
+    print(f"score growth over {days:.1f} days"
+          + ("" if days >= HISTORY_DAYS else f" (oldest snapshot; {HISTORY_DAYS} days not kept yet)"))
+    print(f"{'scaled':>6} {'raw':>7} {'pr':>6} {'issue':>6} {'loc':>6} {'resp':>6}  repo")
+    for row in rows:
+        print(f"{row.scaled:6.2f} {row.raw:+7.2f} {row.pr:+6.2f} {row.issue:+6.2f} {row.loc:+6.2f} "
+              f"{row.responsiveness:+6.2f}  {row.repo}{'  new' if row.new else ''}")
 
 
 def merge_cache(path, version, updates, timeout=CACHE_LOCK_TIMEOUT):

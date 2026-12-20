@@ -329,7 +329,7 @@ def impact_rows(our_counts, total_of, gamma, z, freshness_of=None):
     return rows
 
 
-def pr_table(prs, totals, insiders, knobs):
+def pr_table(prs, totals, insiders, knobs, now=None):
     include_bots = count_bot_prs()
     our_merged = {}
     merged_at = {}
@@ -339,7 +339,7 @@ def pr_table(prs, totals, insiders, knobs):
             our_merged[r] = our_merged.get(r, 0) + 1
             merged_at.setdefault(r, []).append(
                 pr.get("mergedAt") or pr.get("closedAt") or pr.get("updatedAt"))
-    now = datetime.now(timezone.utc)
+    now = now or datetime.now(timezone.utc)
     return impact_rows(our_merged,
                        lambda r: (totals.get(r) or {}).get("merged_prs", 0)
                        - (0 if include_bots else
@@ -348,7 +348,7 @@ def pr_table(prs, totals, insiders, knobs):
                        lambda r: contribution_freshness(merged_at[r], now))
 
 
-def issue_table(issues, totals, insiders, knobs):
+def issue_table(issues, totals, insiders, knobs, now=None):
     our_completed = {}
     completed_at = {}
     for it in issues:
@@ -357,7 +357,7 @@ def issue_table(issues, totals, insiders, knobs):
             r = it["repository"]["nameWithOwner"]
             our_completed[r] = our_completed.get(r, 0) + 1
             completed_at.setdefault(r, []).append(it.get("closedAt"))
-    now = datetime.now(timezone.utc)
+    now = now or datetime.now(timezone.utc)
     return impact_rows(our_completed,
                        lambda r: (totals.get(r) or {}).get("issues", 0),
                        knobs["issue_gamma"], knobs["z"],
@@ -431,6 +431,18 @@ def positive_int(raw):
     return value
 
 
+def score_growers(cache_file):
+    """Rank repos by their summed change in the four 0-10 card scores (PR, issue, live code, responsiveness) since a copy about a week old."""
+    def card_scores(cache, at):
+        # Responsiveness keeps the repos the impact run found public, its offline stand-in for the live visibility check.
+        knobs, insiders, prs, totals = metric_knobs(), frozenset(cache["insiders"]), list(cache["prs"].values()), cache["totals"]
+        by_repo, _ = resp.turnaround_by_repo([n for n in prs if n["repository"]["nameWithOwner"] in totals], insiders, at)
+        return {"pr": pr_table(prs, totals, insiders, knobs, at), "issue": issue_table(cache["issues"], totals, insiders, knobs, at),
+                "loc": loc_table(cache["ourloc"], knobs), "responsiveness": resp.rescale(resp.responsiveness_rows(by_repo, resp.metric_knobs())[0])}
+    resp = _load_sibling("render-responsiveness.py", "install.sh copies all of them")
+    return common.ghwidgets_cache.score_growers(cache_file, load_cache, card_scores)
+
+
 def parse_args():
     p = argparse.ArgumentParser(
         description="Render the self-hosted External Impact SVG.")
@@ -458,14 +470,15 @@ def parse_args():
     p.add_argument("--cache-file",
                    default=common.env("GH_WIDGETS_CACHE_FILE", DEFAULT_CACHE_FILE),
                    help="JSON cache path (env: GH_WIDGETS_CACHE_FILE)")
+    p.add_argument("--score-growers", action="store_true", help="Print the repos whose card scores grew most over the last 7 days, from the cache's daily copies; offline, needs no user or token")
     args = p.parse_args()
 
-    if not args.user:
+    if not args.user and not args.score_growers:
         p.error("--user (or env GH_WIDGETS_GH_USER) is required")
     token = args.token
-    if not token and args.token_file:
+    if not token and args.token_file and not args.score_growers:
         token = Path(args.token_file).read_text(encoding="utf-8").strip()
-    if not token:
+    if not token and not args.score_growers:
         p.error("--token, --token-file, GH_TOKEN, or GH_WIDGETS_GH_TOKEN_FILE required")
     return args, token
 
@@ -539,6 +552,9 @@ def print_summary(out, rows, fallback):
 @common.timed_run('render-impact')
 def main():
     args, token = parse_args()
+    if args.score_growers:
+        common.ghwidgets_cache.print_score_growers(score_growers(args.cache_file), args.cache_file)
+        return
     count_bot_prs()
     # Printed every run so a missing git-fame guard line means "not used" under `targeted`, not "guard broken".
     print(f"blame-method: {BLAME_METHOD}", flush=True)
@@ -582,7 +598,7 @@ def main():
                 "issues": issues,
                 "totals": totals,
                 "ourloc": ourloc,
-            })
+            }, daily_copy=True)
 
     rows = write_card(C, out, prs, issues, totals, ourloc, insiders,
                       fallback.fetched_at if fallback else None, args.top)

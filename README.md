@@ -180,6 +180,32 @@ without merging is excluded: it was answered, with a no.
 
 Same contract as the impact knobs: an unparseable value aborts the run.
 
+## Score growth (`render-impact.py --score-growers`)
+
+```sh
+render-impact.py --score-growers --cache-file /var/lib/gh-widgets/impact-cache.json
+```
+
+ranks repos by how their four card scores moved over the last week: PR, issue,
+live code and responsiveness, each on its card's 0-10 scale anchored on the
+whole table and computed at the fetch time of the record it comes from. It
+reads only the live impact cache and its daily copies (see Caching), needs no
+user or token and makes no request, and writes nothing. A repo's `raw` is the
+sum of its four changes, a score it lacks on one side counting 0; `raw` is then
+min-max scaled over every repo on either side, the lowest to 0 and the highest
+to 10, and rows are ranked on that. All four scores are relative to their
+table's leader, so a repo's change also moves when the leader's does.
+Responsiveness counts only the repos in the cache's totals, the public set the
+impact run checked, in place of the card's own live visibility check.
+
+The baseline is the newest copy fetched at least 7 days before the live cache;
+until one exists it is the oldest copy, and the first line says how many days
+apart the two are. With no copy yet, or no spread between repos, it prints that
+and exits 0. Scripts that import `render-impact.py` get the same rows from
+`score_growers(cache_file)`: `repo, scaled, raw, pr, issue, loc,
+responsiveness, new, baseline_days`, ranked by `scaled`, empty when there is no
+ranking.
+
 ## Usage (manual run)
 
 ```sh
@@ -296,6 +322,11 @@ renderer caches the data that cannot change and refetches only what can.
   rewrites the file with just the URLs that run used, so idle URLs drop out.
   Missing or corrupt stores degrade to a full fetch; unset, the renderer
   fetches everything.
+- Each successful `render-impact.py` save keeps the first impact cache of the
+  UTC day in `impact-cache-history/<date>.json` beside it (directory `0700`,
+  files `0600`), and keeps the last 7 days' copies plus the newest older one,
+  so at most nine copies of the cache. A copy that cannot be written warns and
+  leaves the render and the cache alone. `--score-growers` reads them.
 - `cache.json` and `impact-cache.json` are private renderer implementation
   details. Do not use either cache as an interchange format for another
   process; use the versioned `ghwidgets_data` API instead.
