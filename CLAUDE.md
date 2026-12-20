@@ -200,6 +200,15 @@ cache; `impact-cache.json` is shared by `render-impact.py` and
 re-running it after the impact resync *is* its resync). Check `--help` before
 adding a flag to a unit — an unknown flag exits 2 and fails the whole unit.
 
+**Impact cache history.** Every successful impact save, hourly or weekly, keeps
+the UTC day's first copy of the impact cache in
+`/var/lib/gh-widgets/impact-cache-history/<date>.json`, under the cache lock,
+and prunes to the last 7 days plus the newest older copy: at most nine copies
+of the cache. It needs no unit change; a failed copy only warns.
+`render-impact.py --score-growers --cache-file
+/var/lib/gh-widgets/impact-cache.json` ranks score growth from them offline
+(README "Score growth"). Removing the directory loses only the baseline.
+
 `render-stars.py` uses a separate `stars-cache.json`, configured by
 `--cache-file` or `GH_WIDGETS_STARS_CACHE_FILE` (never `GH_WIDGETS_CACHE_FILE`), and `GH_WIDGETS_GH_STAR_REPOS`
 or `--repos` for its repository list. It refetches all current stargazers on
