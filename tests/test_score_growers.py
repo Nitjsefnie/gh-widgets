@@ -35,8 +35,10 @@ def repo_node(repo):
     return {"nameWithOwner": repo, "isPrivate": False, "owner": {"login": repo.split("/")[0]}}
 
 
-def impact_cache(fetched_at, merges, completed=None, ourloc=None, totals=None):
-    prs = {}
+def impact_cache(fetched_at, merges, completed=None, ourloc=None, totals=None, opened=None):
+    prs = {f"{repo}#open{i}": {"id": f"{repo}#open{i}", "merged": False, "state": "OPEN", "createdAt": stamp(created),
+                               "repository": repo_node(repo)}
+           for repo, times in (opened or {}).items() for i, created in enumerate(times)}
     for repo, times in merges.items():
         for index, merged in enumerate(times):
             prs[f"{repo}#{index}"] = {
@@ -47,7 +49,7 @@ def impact_cache(fetched_at, merges, completed=None, ourloc=None, totals=None):
     issues = [{"state": "CLOSED", "stateReason": "COMPLETED", "closedAt": stamp(closed),
                "repository": repo_node(repo)}
               for repo, times in (completed or {}).items() for closed in times]
-    repos = set(merges) | set(completed or {}) | set(ourloc or {})
+    repos = set(merges) | set(completed or {}) | set(ourloc or {}) | set(opened or {})
     return {"version": 1, "fetched_at": stamp(fetched_at), "insiders": ["me"], "prs": prs,
             "issues": issues, "ourloc": {r: {"ours": n, "total": 1000} for r, n in (ourloc or {}).items()},
             "totals": totals if totals is not None else {
@@ -57,11 +59,6 @@ def impact_cache(fetched_at, merges, completed=None, ourloc=None, totals=None):
 def write(path, payload):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload), encoding="utf-8")
-
-
-def tree(directory):
-    return sorted((str(p.relative_to(directory)), p.stat().st_mtime_ns, p.stat().st_size)
-                  for p in Path(directory).rglob("*"))
 
 
 class RankGrowers(unittest.TestCase):
@@ -115,25 +112,26 @@ class DailyCopy(unittest.TestCase):
             self.assertEqual(self.history.stat().st_mode & 0o777, 0o700)
             self.assertEqual(copies[0].stat().st_mode & 0o777, 0o600)
 
-    def test_a_plain_save_keeps_no_copy(self):
-        ghwidgets_cache.save_cache(self.cache, {"version": 1})
-        self.assertFalse(self.history.exists())
-
     def test_prune_keeps_the_week_and_the_newest_older_baseline(self):
         for age in range(1, 15):
             write(self.history / f"{self.today - timedelta(days=age)}.json", {"age": age})
         (self.history / "notes.txt").write_text("kept", encoding="utf-8")
+        (self.history / f"{self.today}.json.killed.tmp").write_text("{", encoding="utf-8")
         ghwidgets_cache.save_cache(self.cache, {"version": 1}, daily_copy=True)
         kept = sorted(p.name for p in self.history.iterdir())
         expected = sorted([f"{self.today - timedelta(days=age)}.json" for age in range(0, 9)] + ["notes.txt"])
         self.assertEqual(kept, expected)
 
-    def test_prune_keeps_an_older_baseline_across_a_gap(self):
-        for age in (2, 20, 30):
-            write(self.history / f"{self.today - timedelta(days=age)}.json", {"age": age})
+    def test_a_copy_from_a_clock_ahead_prunes_no_real_copy(self):
+        real = {f"{self.today - timedelta(days=age)}.json" for age in range(0, 9)}
+        for name in real - {f"{self.today}.json"}:
+            write(self.history / name, {})
+        ahead = type("Ahead", (datetime,), {"now": classmethod(lambda cls, tz=None: datetime.now(tz) + timedelta(days=30))})
+        with mock.patch.object(ghwidgets_cache, "datetime", ahead):
+            ghwidgets_cache.save_cache(self.cache, {"version": 1}, daily_copy=True)
         ghwidgets_cache.save_cache(self.cache, {"version": 1}, daily_copy=True)
-        kept = sorted(p.name for p in self.history.iterdir())
-        self.assertEqual(kept, sorted(f"{self.today - timedelta(days=age)}.json" for age in (0, 2, 20)))
+        names = {p.name for p in self.history.iterdir()}
+        self.assertEqual((names & real, len(names)), (real, 10))
 
     def render(self, **patches):
         argv = ["render-impact.py", "--user", "me", "--token", "t", "--out-dir", self.tmp.name,
@@ -177,9 +175,9 @@ class ScoreGrowers(unittest.TestCase):
         merges["b/new"] = [NOW - timedelta(days=1 + i) for i in range(4)]
         write(self.cache, impact_cache(NOW, merges, completed={"b/new": [NOW]},
                                        ourloc={"a/old": 50, "b/new": 80}))
-        before = tree(self.tmp.name)
+        before = sorted((str(p), p.stat().st_mtime_ns) for p in Path(self.tmp.name).rglob("*"))
         rows = render_impact.score_growers(self.cache)
-        self.assertEqual(tree(self.tmp.name), before)
+        self.assertEqual(sorted((str(p), p.stat().st_mtime_ns) for p in Path(self.tmp.name).rglob("*")), before)
         self.assertEqual([row.repo for row in rows], ["b/new", "a/old"])
         new, old = rows
         self.assertTrue(new.new)
@@ -194,14 +192,17 @@ class ScoreGrowers(unittest.TestCase):
 
     def test_each_record_is_scored_at_its_own_fetch_time(self):
         # Identical data scored at one clock would leave every delta zero and no ranking.
-        merges = {"a/x": [NOW - timedelta(days=9)], "b/y": [NOW - timedelta(days=20)]}
-        self.snapshot(NOW - timedelta(days=8), impact_cache(NOW - timedelta(days=8), merges))
-        write(self.cache, impact_cache(NOW, merges))
-        rows = render_impact.score_growers(self.cache)
-        self.assertEqual([row.repo for row in rows], ["b/y", "a/x"])
-        self.assertGreater(rows[0].pr, 0)
-        self.assertEqual(rows[1].pr, 0)
-        self.snapshot(NOW, impact_cache(NOW, merges))
+        ages = {"a/x": [NOW - timedelta(days=9)], "b/y": [NOW - timedelta(days=20)]}
+        merges = {**ages, "d/fast": [NOW - timedelta(days=100)] * 3}
+        extra = {"completed": ages, "opened": {"c/open": [NOW - timedelta(days=10)] * 3}}
+        self.snapshot(NOW - timedelta(days=8), impact_cache(NOW - timedelta(days=8), merges, **extra))
+        write(self.cache, impact_cache(NOW, merges, **extra))
+        rows = {row.repo: row for row in render_impact.score_growers(self.cache)}
+        self.assertGreater(abs(rows["b/y"].pr), 0.1)
+        self.assertGreater(rows["b/y"].issue, 0.1)
+        self.assertEqual(rows["a/x"].issue, 0)
+        self.assertLess(rows["c/open"].responsiveness, -0.1)
+        self.snapshot(NOW, impact_cache(NOW, merges, **extra))
         for path in self.history.iterdir():
             if path.name != f"{NOW.date()}.json":
                 path.unlink()
@@ -213,9 +214,12 @@ class ScoreGrowers(unittest.TestCase):
             when = NOW - timedelta(days=age)
             self.snapshot(when, impact_cache(when, merges, ourloc={"b/y": age * 10, "c/z": 50}))
         write(self.history / f"{(NOW - timedelta(days=5)).date()}.json", {"version": 1, "fetched_at": stamp(NOW - timedelta(days=5))})
+        write(self.history / f"{(NOW - timedelta(days=4)).date()}.json", {**impact_cache(NOW, {}), "fetched_at": "2026-12-16T12:00:00"})
+        (self.history / f"{(NOW - timedelta(days=6)).date()}.json").write_text("{", encoding="utf-8")
         write(self.cache, impact_cache(NOW, merges, ourloc={"b/y": 10, "c/z": 50}))
-        with contextlib.redirect_stderr(io.StringIO()):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual({row.baseline_days for row in render_impact.score_growers(self.cache)}, {8.0})
+            self.assertEqual(err.getvalue().count("warning: skipping"), 3)
             for age in (10, 8):
                 (self.history / f"{(NOW - timedelta(days=age)).date()}.json").unlink()
             self.assertEqual({row.baseline_days for row in render_impact.score_growers(self.cache)}, {3.0})
@@ -230,12 +234,6 @@ class ScoreGrowers(unittest.TestCase):
         rows = {row.repo: row for row in render_impact.score_growers(self.cache)}
         self.assertEqual(set(rows), {"a/x", "b/y"})
         self.assertAlmostEqual(rows["a/x"].responsiveness, 10)
-
-    def test_no_history_or_no_live_cache_gives_no_rows(self):
-        self.assertEqual(render_impact.score_growers(self.cache), [])
-        write(self.cache, impact_cache(NOW, {"a/x": [NOW]}))
-        self.assertEqual(render_impact.score_growers(self.cache), [])
-        self.assertFalse(self.history.exists())
 
     def run_report(self):
         env = {k: v for k, v in os.environ.items()

@@ -200,8 +200,9 @@ impact run checked, in place of the card's own live visibility check.
 
 The baseline is the newest copy fetched at least 7 days before the live cache;
 until one exists it is the oldest copy, and the first line says how many days
-apart the two are. With no copy yet, or no spread between repos, it prints that
-and exits 0. Scripts that import `render-impact.py` get the same rows from
+apart the two are. A copy that cannot be read or scored is skipped with a
+warning. With no copy yet, or no spread between repos, it prints that and
+exits 0. Scripts that import `render-impact.py` get the same rows from
 `score_growers(cache_file)`: `repo, scaled, raw, pr, issue, loc,
 responsiveness, new, baseline_days`, ranked by `scaled`, empty when there is no
 ranking.
@@ -324,9 +325,12 @@ renderer caches the data that cannot change and refetches only what can.
   fetches everything.
 - Each successful `render-impact.py` save keeps the first impact cache of the
   UTC day in `impact-cache-history/<date>.json` beside it (directory `0700`,
-  files `0600`), and keeps the last 7 days' copies plus the newest older one,
-  so at most nine copies of the cache. A copy that cannot be written warns and
-  leaves the render and the cache alone. `--score-growers` reads them.
+  files `0600`), and keeps the nine newest copies dated up to today: the week
+  plus a baseline at least 7 days old, even across missed days. A copy dated
+  after today, left by a clock that ran ahead, is neither counted nor pruned,
+  and a temp file from a killed copy goes at the next save. A copy that cannot
+  be written warns and leaves the render and the cache alone. `--score-growers`
+  reads them.
 - `cache.json` and `impact-cache.json` are private renderer implementation
   details. Do not use either cache as an interchange format for another
   process; use the versioned `ghwidgets_data` API instead.
