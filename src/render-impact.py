@@ -12,13 +12,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
-def _load_common():
-    path = Path(__file__).resolve().with_name("ghwidgets_common.py")
+def _load_sibling(name, remedy):
+    path = Path(__file__).resolve().with_name(name)
     if not path.exists():
-        raise SystemExit(
-            f"error: render-impact.py cannot find its ghwidgets_common.py at "
-            f"{path} (install.sh copies both; a partial copy is not usable)")
-    spec = importlib.util.spec_from_file_location("ghwidgets_common", path)
+        raise SystemExit(f"error: render-impact.py cannot find its {name} at {path} ({remedy})")
+    spec = importlib.util.spec_from_file_location(Path(name).stem, path)
     if spec is None or spec.loader is None:
         raise SystemExit(f"error: cannot load {path}")
     mod = importlib.util.module_from_spec(spec)
@@ -26,7 +24,7 @@ def _load_common():
     return mod
 
 
-common = _load_common()
+common = _load_sibling("ghwidgets_common.py", "install.sh copies both; a partial copy is not usable")
 
 # GH_TOKEN needs `public_repo`; `read:user` is not needed since identity comes from login, databaseId and orgs.
 REQUIRED_COMMON = 20
@@ -195,21 +193,7 @@ def fetch_bot_pr_counts(token, totals, prior=None):
                 totals[repo]["bot_waterline"] = newest
 
 
-def _load_loc_module():
-    path = Path(__file__).resolve().with_name("impact_loc.py")
-    if not path.exists():
-        raise SystemExit(
-            f"error: render-impact.py cannot find its impact_loc.py at {path} "
-            f"(install both files together)")
-    spec = importlib.util.spec_from_file_location("impact_loc", path)
-    if spec is None or spec.loader is None:
-        raise SystemExit(f"error: cannot load {path}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-_LOC_MODULE = _load_loc_module()
+_LOC_MODULE = _load_sibling("impact_loc.py", "install both files together")
 _LOC_MODULE.configure(common)
 
 # Compatibility exports: live-code names stay importable from here, and the wrappers
