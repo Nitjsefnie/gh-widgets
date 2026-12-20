@@ -211,8 +211,10 @@ def _dated_copies(directory):
 
 
 def _keep_daily_copy(path):
-    # The first save of each UTC day is kept; pruning spares the newest copy older than the
-    # week, so a baseline at least HISTORY_DAYS old survives gaps. A failure only warns.
+    # The first save of each UTC day is kept, then the newest HISTORY_DAYS + 2 copies dated up to today:
+    # the week plus a baseline at least HISTORY_DAYS old, even across gaps. A copy dated after today
+    # (a clock that ran ahead) is neither counted nor pruned. Callers hold the lock, so a .tmp left here
+    # is a killed copy's. A failure only warns.
     directory = history_dir(path)
     try:
         directory.mkdir(mode=0o700, exist_ok=True)
@@ -226,10 +228,9 @@ def _keep_daily_copy(path):
                 os.replace(tmp_name, target)
             finally:
                 Path(tmp_name).unlink(missing_ok=True)
-        cutoff = today - timedelta(days=HISTORY_DAYS)
-        older = [copy for day, copy in _dated_copies(directory) if day < cutoff]
-        for copy in older[:-1]:
-            copy.unlink()
+        dated = [copy for day, copy in _dated_copies(directory) if day <= today]
+        for stale in dated[:-(HISTORY_DAYS + 2)] + list(directory.glob("*.tmp")):
+            stale.unlink()
     except OSError as exc:
         print(f"warning: could not keep a daily copy of {path} in {directory}: {exc}",
               file=sys.stderr)
@@ -263,10 +264,14 @@ def rank_growers(then, now, baseline_days):
 def _scored_record(path, load, card_scores):
     # An unreadable or unscorable record is skipped with a warning; the ranking reads the rest.
     try:
+        if not Path(path).exists():
+            return None
         cache = load(path)
         if not cache:
-            return None
+            raise ValueError("not a readable impact cache of this version")
         at = datetime.fromisoformat(cache["fetched_at"])
+        if at.tzinfo is None:
+            raise ValueError(f"fetched_at {cache['fetched_at']!r} has no timezone")
         return at, {name: _leader_scaled(rows) for name, rows in card_scores(cache, at).items()}
     except (OSError, AttributeError, KeyError, TypeError, ValueError) as exc:
         print(f"warning: skipping {path}: {exc}", file=sys.stderr)

@@ -203,8 +203,9 @@ adding a flag to a unit — an unknown flag exits 2 and fails the whole unit.
 **Impact cache history.** Every successful impact save, hourly or weekly, keeps
 the UTC day's first copy of the impact cache in
 `/var/lib/gh-widgets/impact-cache-history/<date>.json`, under the cache lock,
-and prunes to the last 7 days plus the newest older copy: at most nine copies
-of the cache. It needs no unit change; a failed copy only warns.
+and keeps the nine newest copies dated up to today; a copy dated after today,
+from a clock that ran ahead, is left alone. It needs no unit change, and a
+failed copy only warns.
 `render-impact.py --score-growers --cache-file
 /var/lib/gh-widgets/impact-cache.json` ranks score growth from them offline
 (README "Score growth"). Removing the directory loses only the baseline.
