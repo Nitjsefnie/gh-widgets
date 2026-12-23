@@ -70,7 +70,7 @@ jobs:
         with:
           persist-credentials: false
       - id: plan
-        uses: Nitjsefnie-Actions/test-ratchet/plan@0d132f68155afa0c2fa30558d4b5bbd919695709 # v2.6.0
+        uses: Nitjsefnie-Actions/test-ratchet/plan@2f597ef7ce2a66f28095434d7642ccf8a2bf1025 # v2.7.0
         with:
           tests: tests/**/test_*.py
           times: .github/test-times.json
@@ -128,7 +128,7 @@ jobs:
           # Undefined on the other five cells, so it reads as "" there.
           GH_WIDGETS_REQUIRE_GIT_FAME: ${{ matrix.measured }}
           GH_WIDGETS_TEST_TIMEOUT: "120"  # tests/_ghw_watchdog.py
-        uses: Nitjsefnie-Actions/test-ratchet/run@0d132f68155afa0c2fa30558d4b5bbd919695709 # v2.6.0
+        uses: Nitjsefnie-Actions/test-ratchet/run@2f597ef7ce2a66f28095434d7642ccf8a2bf1025 # v2.7.0
         with:
           runner: pytest
           tests: tests/**/test_*.py
@@ -154,7 +154,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: Nitjsefnie-Actions/test-ratchet/report@0d132f68155afa0c2fa30558d4b5bbd919695709 # v2.6.0
+      - uses: Nitjsefnie-Actions/test-ratchet/report@2f597ef7ce2a66f28095434d7642ccf8a2bf1025 # v2.7.0
         with:
           github-token: ${{ github.token }}
           cell: ubuntu-latest-py3.15
@@ -864,7 +864,7 @@ jobs:
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
@@ -875,7 +875,7 @@ jobs:
               - docs
 
       - name: Analyze
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
   actionlint:
@@ -1007,7 +1007,7 @@ jobs:
       - name: Require this head to carry main's gate-defining commits
         # Freshness first: a verdict judged against a main that moved on does not carry.
         if: github.event_name == 'pull_request' || github.ref_name == github.event.repository.default_branch
-        uses: Nitjsefnie-Actions/freshness@1e872a05b05219c830a944659d9e61cbfd1d6ce3 # v1.2.0
+        uses: Nitjsefnie-Actions/freshness@bdf5152dd12b0c116a179ef59598d0ba7defd00e # v1.4.0
 
       - name: Refuse a commit whose scope names a workflow outside the ci type
         # After freshness: both fetch main and must read the rebased head.
