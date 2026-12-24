@@ -48,7 +48,8 @@
         3.79,
         5.11,
         2.56,
-        6.67
+        6.67,
+        3.06
       ],
       "tests/test_counter_timeout.py": [
         6.52
@@ -81,7 +82,8 @@
         0.03
       ],
       "tests/test_impact_kept.py": [
-        8.2
+        8.2,
+        10.76
       ],
       "tests/test_impact_loc.py": [
         5.08,
@@ -235,7 +237,8 @@
       "tests/test_ci_workflows.py": [
         2.65,
         5.3,
-        8.43
+        8.43,
+        3.54
       ],
       "tests/test_common.py": [
         0.3
@@ -246,7 +249,8 @@
       "tests/test_counter.py": [
         3.15,
         5.53,
-        9.53
+        9.53,
+        4.01
       ],
       "tests/test_counter_timeout.py": [
         6.56
@@ -280,7 +284,8 @@
       "tests/test_impact_kept.py": [
         6.05,
         7.71,
-        12.43
+        12.43,
+        10.34
       ],
       "tests/test_impact_loc.py": [
         4.9,
@@ -371,7 +376,8 @@
       "tests/test_speed_workflow.py": [
         29.83,
         51.12,
-        66.66
+        66.66,
+        35.74
       ],
       "tests/test_stars.py": [
         0.36
@@ -443,7 +449,8 @@
       ],
       "tests/test_e2e_bench.py": [
         8.26,
-        11.64
+        11.64,
+        6.83
       ],
       "tests/test_extra_orgs.py": [
         0.03
@@ -531,7 +538,8 @@
       ],
       "tests/test_secrecy_check.py": [
         0.34,
-        2.53
+        2.53,
+        0.39
       ],
       "tests/test_share.py": [
         0.13
@@ -539,7 +547,8 @@
       "tests/test_speed_ratchet.py": [
         6.58,
         10.27,
-        13.29
+        13.29,
+        6.93
       ],
       "tests/test_speed_seeding.py": [
         2.21,
@@ -622,7 +631,8 @@
       ],
       "tests/test_e2e_bench.py": [
         6.98,
-        12.09
+        12.09,
+        6.77
       ],
       "tests/test_extra_orgs.py": [
         0.03
@@ -642,7 +652,8 @@
       ],
       "tests/test_impact_kept.py": [
         3.45,
-        4.51
+        4.51,
+        2.81
       ],
       "tests/test_impact_loc.py": [
         3.39
@@ -663,7 +674,8 @@
       "tests/test_install.py": [
         3.76,
         5.87,
-        6.24
+        6.24,
+        4.17
       ],
       "tests/test_install_python.py": [
         0.0
@@ -753,7 +765,8 @@
     },
     "windows-latest-py3.14": {
       "tests/test_acquisition_overlap.py": [
-        1.83
+        1.83,
+        2.89
       ],
       "tests/test_admin_orgs.py": [
         0.04
@@ -777,11 +790,13 @@
         0.66
       ],
       "tests/test_changes_detect.py": [
-        0.14
+        0.14,
+        1.26
       ],
       "tests/test_ci_workflows.py": [
         4.56,
-        3.23
+        3.23,
+        4.9
       ],
       "tests/test_common.py": [
         0.74
@@ -791,7 +806,8 @@
       ],
       "tests/test_counter.py": [
         3.6,
-        1.96
+        1.96,
+        4.23
       ],
       "tests/test_counter_timeout.py": [
         0.0
@@ -982,7 +998,8 @@
       "tests/test_ci_workflows.py": [
         4.15,
         2.26,
-        5.57
+        5.57,
+        2.14
       ],
       "tests/test_common.py": [
         0.57
@@ -993,19 +1010,22 @@
       "tests/test_counter.py": [
         3.42,
         1.87,
-        5.1
+        5.1,
+        1.87
       ],
       "tests/test_counter_timeout.py": [
         0.0
       ],
       "tests/test_data.py": [
         1.02,
-        2.55
+        2.55,
+        0.75
       ],
       "tests/test_e2e_bench.py": [
         69.68,
         96.83,
-        41.7
+        41.7,
+        45.42
       ],
       "tests/test_extra_orgs.py": [
         0.1
@@ -1033,7 +1053,8 @@
       "tests/test_impact_loc.py": [
         10.87,
         7.31,
-        14.51
+        14.51,
+        5.95
       ],
       "tests/test_impact_loc_coverage.py": [
         11.4,
@@ -1110,7 +1131,8 @@
       "tests/test_speed_ratchet.py": [
         3.62,
         2.28,
-        4.79
+        4.79,
+        2.58
       ],
       "tests/test_speed_seeding.py": [
         0.31
@@ -1121,7 +1143,8 @@
       "tests/test_speed_workflow.py": [
         28.4,
         20.67,
-        31.49
+        31.49,
+        16.47
       ],
       "tests/test_stars.py": [
         0.77
