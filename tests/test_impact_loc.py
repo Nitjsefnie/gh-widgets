@@ -816,11 +816,10 @@ class TestBoundedGitOutput(unittest.TestCase):
             "time.sleep(2)\n"
             f"Path({str(marker)!r}).write_text('survived')\n")
 
-    def test_git_out_rejects_overflow_and_kills_the_child(self):
+    def assert_overflow_kills_the_child(self, args, call):
         pid_file = self.tmp / "git.pid"
         marker = self.tmp / "git-survived"
-        self.install_git(self.overflow_program(pid_file, marker),
-                         [self.git_out_args("version")])
+        self.install_git(self.overflow_program(pid_file, marker), [args])
         processes = []
 
         with mock.patch.dict(os.environ, {
@@ -828,26 +827,20 @@ class TestBoundedGitOutput(unittest.TestCase):
                 "GHW_CHILD_PID_FILE": str(pid_file)}), \
                 run_python_git_fixture(self.bin / "git-fixture.py", processes):
             with self.assertRaisesRegex(RuntimeError, "output exceeded"):
-                impact_loc.git_out(self.dest, "version")
+                call()
 
         self.assert_child_killed(processes, pid_file, marker)
+
+    def test_git_out_rejects_overflow_and_kills_the_child(self):
+        self.assert_overflow_kills_the_child(
+            self.git_out_args("version"),
+            lambda: impact_loc.git_out(self.dest, "version"))
 
     def test_git_fame_rejects_overflow_and_kills_the_child(self):
-        pid_file = self.tmp / "fame.pid"
-        marker = self.tmp / "fame-survived"
-        self.install_git(self.overflow_program(pid_file, marker),
-                         [self.fame_args()])
-        processes = []
-
-        with mock.patch.dict(os.environ, {
-                **self.cap_environment(),
-                "GHW_CHILD_PID_FILE": str(pid_file)}), \
-                run_python_git_fixture(self.bin / "git-fixture.py", processes):
-            with self.assertRaisesRegex(RuntimeError, "output exceeded"):
-                impact_loc.blame_repo(
-                    "outside/project", self.dest, {"us@example.com"})
-
-        self.assert_child_killed(processes, pid_file, marker)
+        self.assert_overflow_kills_the_child(
+            self.fame_args(),
+            lambda: impact_loc.blame_repo(
+                "outside/project", self.dest, {"us@example.com"}))
 
     def test_output_under_cap_is_preserved_for_git_and_git_fame(self):
         self.install_git(
