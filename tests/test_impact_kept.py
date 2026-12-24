@@ -138,6 +138,12 @@ class KeptCopies(unittest.TestCase):
             result = getattr(impact_loc, "_run_bounded")([sys.executable, "-c", child], timeout=60)
         self.assertEqual((result.returncode, result.stdout.strip()), (128, b"[('LC_MESSAGES', 'C')]"))
 
+    def test_stderr_past_the_scan_cap_fails_the_command(self):
+        with mock.patch.dict(os.environ, {"GH_WIDGETS_GIT_OUTPUT_CAP_MB": str(1 / 1024)}):  # 1 KiB
+            for size, code in ((1024, 0), (1025, 128)):
+                child = f"import os; os.write(2, b'x' * {size})"
+                self.assertEqual(getattr(impact_loc, "_run_bounded")([sys.executable, "-c", child], timeout=60).returncode, code)
+
     def test_a_copy_the_other_unit_holds_is_left_alone_for_scratch(self):
         self.run_pass(self.pin)
         with held_lock(self.kept):
