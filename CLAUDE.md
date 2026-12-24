@@ -163,8 +163,9 @@ unmeasured. Every copy is cloned with `gc.auto=0`, `maintenance.auto=false` and
 in a pack, which git fsyncs, rather than in loose objects, which it does not; the
 weekly resync's replacement bounds pack growth. An `error:` or `fatal:` line from
 a counting git command fails the count, because `git grep` reports an unreadable
-object only that way and still exits 0; so does more stderr than
-`GH_WIDGETS_GIT_OUTPUT_CAP_MB` (default 512 MiB), the most that is checked for one. `impact_clone.configure` sets
+object only that way and still exits 0. Stderr larger than
+`GH_WIDGETS_GIT_OUTPUT_CAP_MB` (default 512 MiB) fails it too, because only that
+much is scanned. `impact_clone.configure` sets
 `LC_MESSAGES=C` and empties `LC_ALL` and `LANGUAGE` in the renderer's own
 environment once, so no git it starts translates those prefixes; building a
 fresh environment per command instead tripled the speed gate's impact count.
