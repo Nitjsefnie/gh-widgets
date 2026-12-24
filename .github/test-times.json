@@ -35,7 +35,8 @@
         3.61,
         5.23,
         2.42,
-        6.94
+        6.94,
+        3.29
       ],
       "tests/test_common.py": [
         0.38
@@ -70,7 +71,8 @@
       "tests/test_impact.py": [
         3.2,
         4.64,
-        2.09
+        2.09,
+        2.07
       ],
       "tests/test_impact_bots.py": [
         0.05
@@ -131,7 +133,8 @@
       ],
       "tests/test_ratchet_staging.py": [
         1.68,
-        3.76
+        3.76,
+        1.4
       ],
       "tests/test_release_workflow.py": [
         74.01
@@ -163,12 +166,14 @@
       "tests/test_speed_ratchet.py": [
         16.04,
         22.6,
-        10.88
+        10.88,
+        10.71
       ],
       "tests/test_speed_seeding.py": [
         3.74,
         2.66,
-        4.89
+        4.89,
+        2.15
       ],
       "tests/test_speed_text.py": [
         0.05
@@ -252,7 +257,8 @@
       ],
       "tests/test_e2e_bench.py": [
         16.16,
-        28.61
+        28.61,
+        28.5
       ],
       "tests/test_extra_orgs.py": [
         0.03
@@ -273,7 +279,8 @@
       ],
       "tests/test_impact_kept.py": [
         6.05,
-        7.71
+        7.71,
+        12.43
       ],
       "tests/test_impact_loc.py": [
         4.9,
@@ -523,7 +530,8 @@
         0.54
       ],
       "tests/test_secrecy_check.py": [
-        0.34
+        0.34,
+        2.53
       ],
       "tests/test_share.py": [
         0.13
@@ -654,7 +662,8 @@
       ],
       "tests/test_install.py": [
         3.76,
-        5.87
+        5.87,
+        6.24
       ],
       "tests/test_install_python.py": [
         0.0
@@ -735,7 +744,8 @@
       ],
       "tests/test_unit_runner.py": [
         29.65,
-        40.33
+        40.33,
+        45.03
       ],
       "tests/test_version.py": [
         0.04
@@ -788,12 +798,14 @@
       ],
       "tests/test_data.py": [
         1.29,
-        3.27
+        3.27,
+        0.95
       ],
       "tests/test_e2e_bench.py": [
         69.47,
         94.89,
-        51.3
+        51.3,
+        48.68
       ],
       "tests/test_extra_orgs.py": [
         0.11,
@@ -852,13 +864,15 @@
       "tests/test_popularity.py": [
         5.48,
         4.09,
-        8.37
+        8.37,
+        10.62
       ],
       "tests/test_population_digest.py": [
         3.68,
         4.83,
         14.15,
-        2.38
+        2.38,
+        2.99
       ],
       "tests/test_ratchet_concurrency.py": [
         0.06
@@ -871,7 +885,8 @@
       ],
       "tests/test_release_workflow.py": [
         0.42,
-        10.62
+        10.62,
+        0.29
       ],
       "tests/test_render.py": [
         1.01,
@@ -885,7 +900,8 @@
       ],
       "tests/test_resync_memory.py": [
         1.08,
-        5.1
+        5.1,
+        0.75
       ],
       "tests/test_score_growers.py": [
         0.98
@@ -895,11 +911,13 @@
       ],
       "tests/test_share.py": [
         1.05,
-        3.16
+        3.16,
+        0.73
       ],
       "tests/test_speed_ratchet.py": [
         4.89,
-        3.21
+        3.21,
+        2.58
       ],
       "tests/test_speed_seeding.py": [
         0.2
@@ -910,7 +928,8 @@
       "tests/test_speed_workflow.py": [
         27.8,
         35.78,
-        18.56
+        18.56,
+        20.54
       ],
       "tests/test_stars.py": [
         0.86
@@ -998,7 +1017,8 @@
         13.21,
         8.67,
         18.84,
-        6.13
+        6.13,
+        18.19
       ],
       "tests/test_impact_bots.py": [
         0.21
@@ -1026,7 +1046,8 @@
         0.03
       ],
       "tests/test_impact_unresolved.py": [
-        0.23
+        0.23,
+        1.45
       ],
       "tests/test_install.py": [
         0.01
@@ -1044,7 +1065,8 @@
         5.68,
         3.89,
         7.73,
-        10.05
+        10.05,
+        10.84
       ],
       "tests/test_population_digest.py": [
         4.0,
@@ -1098,7 +1120,8 @@
       ],
       "tests/test_speed_workflow.py": [
         28.4,
-        20.67
+        20.67,
+        31.49
       ],
       "tests/test_stars.py": [
         0.77
