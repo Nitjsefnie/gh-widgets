@@ -294,7 +294,7 @@ def _run_bounded(cmd, *, cwd=None, timeout=600):
             if overflow.is_set():
                 raise RuntimeError(f"{cmd[0]} output exceeded {limit}-byte cap")
         errors.seek(0)
-        # git grep reports an unreadable object only on stderr and exits 0, silently dropping the file.
+        # git grep reports an unreadable object only on stderr and exits 0, silently dropping the file; stderr past the cap goes unscanned, so it fails too.
         failed = len(text := errors.read(limit + 1)) > limit or any(line.startswith((b"error: ", b"fatal: ")) for line in text.splitlines())
         return subprocess.CompletedProcess(cmd, 128 if failed else proc.returncode, bytes(output))
 
