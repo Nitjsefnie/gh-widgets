@@ -441,7 +441,8 @@
       ],
       "tests/test_counter.py": [
         3.17,
-        4.22
+        4.22,
+        2.62
       ],
       "tests/test_counter_timeout.py": [
         6.27
@@ -453,7 +454,8 @@
         8.26,
         11.64,
         6.83,
-        11.7
+        11.7,
+        6.56
       ],
       "tests/test_extra_orgs.py": [
         0.03
@@ -820,7 +822,8 @@
       "tests/test_data.py": [
         1.29,
         3.27,
-        0.95
+        0.95,
+        3.2
       ],
       "tests/test_e2e_bench.py": [
         69.47,
@@ -1007,7 +1010,8 @@
         4.15,
         2.26,
         5.57,
-        2.14
+        2.14,
+        4.34
       ],
       "tests/test_common.py": [
         0.57
@@ -1056,7 +1060,8 @@
       ],
       "tests/test_impact_kept.py": [
         33.36,
-        43.81
+        43.81,
+        50.55
       ],
       "tests/test_impact_loc.py": [
         10.87,
@@ -1095,12 +1100,14 @@
         3.89,
         7.73,
         10.05,
-        10.84
+        10.84,
+        10.17
       ],
       "tests/test_population_digest.py": [
         4.0,
         2.44,
-        5.09
+        5.09,
+        6.38
       ],
       "tests/test_ratchet_concurrency.py": [
         0.04
