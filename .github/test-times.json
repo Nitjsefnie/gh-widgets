@@ -36,7 +36,8 @@
         5.23,
         2.42,
         6.94,
-        3.29
+        3.29,
+        2.4
       ],
       "tests/test_common.py": [
         0.38
@@ -106,7 +107,8 @@
       "tests/test_install.py": [
         6.33,
         4.11,
-        8.45
+        8.45,
+        4.35
       ],
       "tests/test_install_python.py": [
         0.0
@@ -450,7 +452,8 @@
       "tests/test_e2e_bench.py": [
         8.26,
         11.64,
-        6.83
+        6.83,
+        11.7
       ],
       "tests/test_extra_orgs.py": [
         0.03
@@ -632,7 +635,8 @@
       "tests/test_e2e_bench.py": [
         6.98,
         12.09,
-        6.77
+        6.77,
+        11.56
       ],
       "tests/test_extra_orgs.py": [
         0.03
@@ -653,7 +657,8 @@
       "tests/test_impact_kept.py": [
         3.45,
         4.51,
-        2.81
+        2.81,
+        4.9
       ],
       "tests/test_impact_loc.py": [
         3.39
@@ -842,7 +847,8 @@
         0.14
       ],
       "tests/test_impact_kept.py": [
-        33.93
+        33.93,
+        46.64
       ],
       "tests/test_impact_loc.py": [
         9.38,
@@ -853,7 +859,8 @@
       ],
       "tests/test_impact_loc_coverage.py": [
         12.38,
-        7.75
+        7.75,
+        12.81
       ],
       "tests/test_impact_quoted_paths.py": [
         0.01
@@ -881,7 +888,8 @@
         5.48,
         4.09,
         8.37,
-        10.62
+        10.62,
+        9.07
       ],
       "tests/test_population_digest.py": [
         3.68,
