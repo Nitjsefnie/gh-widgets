@@ -36,9 +36,8 @@ def load_common(path=REPO_ROOT / "src/ghwidgets_common.py"):
 
 
 def copy_common_with_siblings(directory):
-    for name in ("ghwidgets_common", "ghwidgets_cache", "ghwidgets_journal",
-                 "ghwidgets_share"):
-        shutil.copyfile(REPO_ROOT / "src" / f"{name}.py", directory / f"{name}.py")
+    for name in ("common", "cache", "journal", "share"):
+        shutil.copy(REPO_ROOT / f"src/ghwidgets_{name}.py", directory)
     return directory / "ghwidgets_common.py"
 
 
