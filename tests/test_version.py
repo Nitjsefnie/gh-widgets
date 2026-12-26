@@ -36,13 +36,14 @@ def load_common(path=REPO_ROOT / "src/ghwidgets_common.py"):
 
 
 def copy_common_with_siblings(directory):
-    for name in ("ghwidgets_common", "ghwidgets_cache", "ghwidgets_journal"):
+    for name in ("ghwidgets_common", "ghwidgets_cache", "ghwidgets_journal",
+                 "ghwidgets_share"):
         shutil.copyfile(REPO_ROOT / "src" / f"{name}.py", directory / f"{name}.py")
     return directory / "ghwidgets_common.py"
 
 
 def isolate_sibling_modules(test):
-    names = ("ghwidgets_cache", "ghwidgets_journal")
+    names = ("ghwidgets_cache", "ghwidgets_journal", "ghwidgets_share")
     saved = {name: sys.modules[name] for name in names if name in sys.modules}
 
     def restore():
