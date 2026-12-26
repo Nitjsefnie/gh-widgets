@@ -172,18 +172,26 @@ the `size-baseline` job of `size-baseline.yml`.
 
 Dependabot groups GitHub Actions version and security updates separately.
 Each group keeps CodeQL's init and analyze pins together. Updating only one
-breaks the scan.
+breaks the scan. `applies-to: version-updates` is GitHub's default, written out
+so each group names the updates it takes; `tests/test_ci_workflows.py` checks
+both values.
 
 The other workflow files in `.github/workflows/` are:
 
-- `release.yml` — a push that changes `VERSION` starts the gate checks
+- `release.yml` — a push to `main` that changes `VERSION` starts the gate checks
   and the release job. The job waits for the checks on that commit before
-  creating its tag. A manual run can target a specific `sha` and explicitly
-  `waive` named gates if a check cannot report. The single job publishes
-  a tag and generated notes with no assets to build or replace.
+  creating its tag; when the tip changed only `.github/comment-share.json` and
+  its code gates were skipped, it also checks its ancestors back to the nearest
+  code commit. A tag push does not start it, because the tag would then exist
+  before the gates had passed, and the ruleset on `refs/tags/v*` lets nobody
+  move or delete one. A manual run releases the branch tip unless `sha` names
+  another commit, for when `main` has moved past the one to release. Its `waive`
+  names gates to release without, whether they failed, are still running or
+  cannot report. The single job publishes a tag and generated notes with no
+  assets to build or replace.
 - `codeql.yml` — weekly and manual scans pick up new queries. The
-  path-aware `analyze` job in `tests.yml` already covers pushes and pull
-  requests, so the weekly workflow needs no push trigger.
+  path-aware `analyze` job in `tests.yml` already covers pull requests and
+  pushes to `main`, so the weekly workflow needs no push trigger.
 - `scorecard.yml` — retries a failed artifact upload twice inline to recover
   from transient failures within Scorecard's list of allowed actions.
 - `audit.yml` — scans `requirements/*.txt` and installs the audit tool from
@@ -281,8 +289,9 @@ The feature-gated unit-suite raise above stays human-reviewed: a person
 writes the raised envelope into a `feat:` change, and it must never be
 automated.
 
-The rest need GitHub: `codeql` (security analysis, Python only — this repo
-has no JS; weekly cron, because a query published today would otherwise
+The rest need GitHub: `codeql` (security analysis of the Python code and
+the workflow files — this repo has no JS; weekly cron, because a query
+published today would otherwise
 only ever run against files touched after it shipped), `speed` (counts the
 work this commit does in deterministic statement counts — per renderer
 workload and for the unit suite, on pinned offline fixtures — and fails
@@ -294,7 +303,7 @@ it measured and exits 0, because no data is not a regression; elapsed time
 survives only as a gross smoke check that reports no number), `release`
 (tags `v<VERSION>` once every gate a `VERSION` push
 schedules — `lint`, `pyright`, `speed`, `pip-audit`, `analyze`, `plan`,
-`test`, `report`, `aggregate` —
+`test`, `report`, `aggregate`, `gitleaks`, `size-baseline` —
 has both *reported* and passed; a gate that never reports stops the release
 rather than shrinking the bar, and a `workflow_dispatch` may waive one by
 name, loudly), and the three bespoke `gitfame-*` / `targeted-blame-audit`
