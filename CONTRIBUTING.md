@@ -170,9 +170,24 @@ apply to each change, and the aggregate also folds two cross-workflow
 verdicts waited for on the head SHA: the `gitleaks` job of `secrets.yml` and
 the `size-baseline` job of `size-baseline.yml`.
 
+Dependabot groups GitHub Actions version and security updates separately.
+Each group keeps CodeQL's init and analyze pins together. Updating only one
+breaks the scan.
+
 The other workflow files in `.github/workflows/` are:
 
-- `release.yml` — waits for gates, then tags and publishes releases.
+- `release.yml` — a push that changes `VERSION` starts the gate checks
+  and the release job. The job waits for the checks on that commit before
+  creating its tag. A manual run can target a specific `sha` and explicitly
+  `waive` named gates if a check cannot report. The single job publishes
+  a tag and generated notes with no assets to build or replace.
+- `codeql.yml` — weekly and manual scans pick up new queries. The
+  path-aware `analyze` job in `tests.yml` already covers pushes and pull
+  requests, so the weekly workflow needs no push trigger.
+- `scorecard.yml` — retries a failed artifact upload twice inline to recover
+  from transient failures within Scorecard's list of allowed actions.
+- `audit.yml` — scans `requirements/*.txt` and installs the audit tool from
+  `requirements/pip-audit.txt`, alongside the other pinned toolchains.
 - `secrets.yml` — checks whether the tree or full Git history carries a
   credential with `Nitjsefnie-Actions/secret-scan`, which runs gitleaks 8.30.1
   with no file exempt by its path alone. Its daily cron
