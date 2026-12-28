@@ -34,7 +34,7 @@ common = _load_common()
 
 # A mismatch means one file was copied without the other; fail here rather
 # than render wrong numbers from a stale module.
-REQUIRED_COMMON = 20
+REQUIRED_COMMON = 21
 common.check_version(REQUIRED_COMMON)
 
 # Re-exported; call sites resolve them through module globals so tests can patch `gql`.
@@ -462,15 +462,15 @@ def render_stats(C, user, total_repos, total_stars, total_forks,
   <line x1="20" y1="64" x2="400" y2="64" stroke="{C['border']}"/>
   <g font-size="13">
     <text x="20"  y="92"  fill="{C['dim']}">followers</text>
-    <text x="200" y="92"  fill="{C['gold']}" font-weight="500">{user['followers']['totalCount']}</text>
+    <text x="200" y="92"  fill="{C['gold']}" font-weight="500">{fmt_short(user['followers']['totalCount'])}</text>
     <text x="20"  y="115" fill="{C['dim']}">public repos</text>
-    <text x="200" y="115" fill="{C['gold']}" font-weight="500">{total_repos}</text>
+    <text x="200" y="115" fill="{C['gold']}" font-weight="500">{fmt_short(total_repos)}</text>
     <text x="20"  y="138" fill="{C['dim']}">stars received</text>
-    <text x="200" y="138" fill="{C['gold']}" font-weight="500">{total_stars}</text>
+    <text x="200" y="138" fill="{C['gold']}" font-weight="500">{fmt_short(total_stars)}</text>
     <text x="20"  y="161" fill="{C['dim']}">forks received</text>
-    <text x="200" y="161" fill="{C['gold']}" font-weight="500">{total_forks}</text>
+    <text x="200" y="161" fill="{C['gold']}" font-weight="500">{fmt_short(total_forks)}</text>
     <text x="20"  y="184" fill="{C['dim']}">contributions (1y)</text>
-    <text x="200" y="184" fill="{C['gold']}" font-weight="500">{year_contribs:,}</text>
+    <text x="200" y="184" fill="{C['gold']}" font-weight="500">{fmt_short(year_contribs)}</text>
   </g>"""
     desc = (f"Followers: {user['followers']['totalCount']}; public repositories: "
             f"{total_repos}; stars received: "
@@ -508,8 +508,8 @@ def render_streak(C, current, longest, total):
 def render_external(C, pr_opened, pr_merged, pr_repos, iss_opened, iss_accepted, iss_repos):
     col_centers = (84, 210, 336)
     sep_xs = (147, 273)
-    merge_rate = f"{pr_merged / pr_opened * 100:.0f}% merged" if pr_opened else "no external PRs yet"
-    accept_rate = (f"{iss_accepted / iss_opened * 100:.0f}% maintainer-accepted"
+    merge_rate = f"{common.fmt_sig(pr_merged / pr_opened * 100)}% merged" if pr_opened else "no external PRs yet"
+    accept_rate = (f"{common.fmt_sig(iss_accepted / iss_opened * 100)}% maintainer-accepted"
                    if iss_opened else "no external issues yet")
     footer = f"{merge_rate}  ·  {accept_rate}"
 
@@ -621,7 +621,7 @@ def language_legend(C, top):
         legend.append(
             f'<rect x="20" y="{ly-9}" width="9" height="9" fill="{xml_color(color)}"/>'
             f'<text x="34" y="{ly}" fill="{C["fg"]}" font-size="12">{xml_escape(name)}</text>'
-            f'<text x="400" y="{ly}" text-anchor="end" fill="{C["dim"]}" font-size="11">{pct:.1f}%</text>'
+            f'<text x="400" y="{ly}" text-anchor="end" fill="{C["dim"]}" font-size="11">{common.fmt_sig(pct)}%</text>'
         )
         ly += 18
     return "".join(legend)

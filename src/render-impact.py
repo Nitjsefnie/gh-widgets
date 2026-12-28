@@ -27,7 +27,7 @@ def _load_sibling(name, remedy):
 common = _load_sibling("ghwidgets_common.py", "install.sh copies both; a partial copy is not usable")
 
 # GH_TOKEN needs `public_repo`; `read:user` is not needed since identity comes from login, databaseId and orgs.
-REQUIRED_COMMON = 20
+REQUIRED_COMMON = 21
 common.check_version(REQUIRED_COMMON)
 
 CACHE_VERSION = 1
@@ -378,11 +378,11 @@ def render_section(C, y, title, rows, accent, top_n=TOP_N):
     parts = [f'<text x="20" y="{y}" fill="{accent}" font-size="11" '
              f'font-weight="600">{title}</text>']
     table_rows = [common.TableRow(
-        row.repo, row.score, (row.ours, fmt_short(row.total), f'{row.share:.1f}%'))
+        row.repo, row.score, (fmt_short(row.ours), fmt_short(row.total), f'{common.fmt_sig(row.share)}%'))
         for row in rows]
     table, y = common.render_score_table(
         C, y + 16, table_rows,
-        [(290, 'mine', C['cyan']), (340, 'total', C['dim']), (390, 'share', C['gold'])],
+        [(290, 'mine', C['cyan']), (340, 'total', C['dim']), (415, 'share', C['gold'])],
         score_label='impact score', accent=accent, empty='no external contributions yet',
         top_n=top_n, relative=True)
     return parts + table, y

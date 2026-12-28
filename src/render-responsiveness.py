@@ -28,7 +28,7 @@ def _load_common():
 
 common = _load_common()
 
-REQUIRED_COMMON = 20
+REQUIRED_COMMON = 21
 common.check_version(REQUIRED_COMMON)
 
 # The cache is shared with render-impact.py and this is the schema version it writes; writing a
@@ -194,8 +194,8 @@ def fmt_duration(hours):
     if minutes < 60:
         return f"{minutes} min" if minutes else "<1 min"
     if round(hours, 1) < 24:
-        return f"{hours:.1f} h"
-    return f"{hours / 24:.1f} d"
+        return f"{common.fmt_sig(max(hours, 1))} h"
+    return f"{common.fmt_sig(max(hours / 24, 1))} d"
 
 
 CARD_W = 520
@@ -207,7 +207,7 @@ def plural(n, word):
 
 
 def render_rows(C, y, scored):
-    rows = [common.TableRow(row.repo, row.score, (row.n, fmt_duration(row.hours)))
+    rows = [common.TableRow(row.repo, row.score, (common.fmt_short(row.n), fmt_duration(row.hours)))
             for row in scored]
     return common.render_score_table(
         C, y, rows, [(300, 'PRs', C['cyan']), (390, 'avg wait', C['gold'])],

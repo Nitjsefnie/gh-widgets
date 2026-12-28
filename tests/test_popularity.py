@@ -169,19 +169,19 @@ class Ranking(unittest.TestCase):
         for scores, expected in (
                 ([('b/r', 20, 2, 3, 11), ('A/r', 20, 4, 5, 12),
                   ('a/r', 20, 6, 7, 13), ('c/r', 3, 8, 9, 14)],
-                 [('A/r', '10.00', 4, 5, 12), ('a/r', '10.00', 6, 7, 13),
-                  ('b/r', '10.00', 2, 3, 11), ('c/r', '1.50', 8, 9, 14)]),
-                ([('only/r', 3, 1, 0, 2)], [('only/r', '10.00', 1, 0, 2)]),
+                 [('A/r', 10.0, 4, 5, 12), ('a/r', 10.0, 6, 7, 13),
+                  ('b/r', 10.0, 2, 3, 11), ('c/r', 1.5, 8, 9, 14)]),
+                ([('only/r', 3, 1, 0, 2)], [('only/r', 10.0, 1, 0, 2)]),
                 ([('b/r', 0, 0, 0, 0), ('a/r', 0, 0, 0, 0)],
-                 [('a/r', '0.00', 0, 0, 0), ('b/r', '0.00', 0, 0, 0)]),
+                 [('a/r', 0, 0, 0, 0), ('b/r', 0, 0, 0, 0)]),
                 ([], [])):
             self.assertEqual(popularity.rank_repositories(scores), expected)
 
     def test_top_five_cut(self):
         scores = [(f'o/r{i}', i, i, 0, i * 10) for i in range(7)]
         self.assertEqual(popularity.rank_repositories(scores), [
-            ('o/r6', '10.00', 6, 0, 60), ('o/r5', '8.33', 5, 0, 50), ('o/r4', '6.67', 4, 0, 40),
-            ('o/r3', '5.00', 3, 0, 30), ('o/r2', '3.33', 2, 0, 20)])
+            ('o/r6', 10.0, 6, 0, 60), ('o/r5', 50 / 6, 5, 0, 50), ('o/r4', 40 / 6, 4, 0, 40),
+            ('o/r3', 5.0, 3, 0, 30), ('o/r2', 20 / 6, 2, 0, 20)])
 
 
 class Acquisition(unittest.TestCase):
@@ -454,11 +454,11 @@ class CardAndCLI(unittest.TestCase):
                               ('20', '52', 'popularity of my public repositories'),
                               ('20', '88', 'repo'), ('290', '88', 'stars'), ('340', '88', 'views'),
                               ('390', '88', 'forks'), ('500', '88', 'popularity'),
-                              ('20', '105', 'Owner/Repo'), ('290', '105', '2.4k'),
-                              ('340', '105', '5.6k'),
-                              ('390', '105', '12'), ('500', '105', '10.00'),
+                              ('20', '105', 'Owner/Repo'), ('290', '105', '2.40k'),
+                              ('340', '105', '5.60k'),
+                              ('390', '105', '12'), ('500', '105', '10.0'),
                               ('20', '127', 'Org/Other'), ('290', '127', '0'), ('340', '127', '0'),
-                              ('390', '127', '1.2M'), ('500', '127', '2.50')])
+                              ('390', '127', '1.20M'), ('500', '127', '2.50')])
         texts = root.findall('{*}text')
         self.assertEqual({key: texts[0].get(key) for key in ('fill', 'font-size', 'font-weight')},
                          {'fill': '#e0af68', 'font-size': '14', 'font-weight': '600'})

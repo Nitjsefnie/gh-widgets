@@ -92,9 +92,15 @@ class CardAccessibility(unittest.TestCase):
         self.assert_accessible_card(
             render.render_external(colors, 10, 3, 4, 4, 1, 2),
             "external", "External contributions",
-            "Pull requests: 10 opened, 3 merged, 4 repos (30% merged); "
+            "Pull requests: 10 opened, 3 merged, 4 repos (30.0% merged); "
             "issues: 4 opened, 1 maintainer-accepted, 2 repos "
-            "(25% maintainer-accepted).")
+            "(25.0% maintainer-accepted).")
+
+    def test_profile_cards_draw_three_significant_digits(self):
+        c, user = render.THEMES["tokyonight"], {"login": "o", "followers": {"totalCount": 1151}}
+        svg = (render.render_stats(c, user, 4, 5, 6, 69_926) + render.render_external(c, 1234, 717, 4, 4, 1, 2)
+               + render.render_languages(c, [("C", 1, 5.812, "#555555")]))
+        self.assertEqual([t for t in (">1.15k<", ">69.9k<", ">1.23k<", ">58.1% merged  ·  25.0% maintainer-accepted<", ">5.81%<") if t not in svg], [])
 
     def test_empty_languages_card_describes_empty_state(self):
         self.assert_accessible_card(
@@ -150,7 +156,7 @@ class CardAccessibility(unittest.TestCase):
         self.assert_accessible_card(
             svg, "responsiveness", "External responsiveness",
             "Measured external PRs: 9 across 2 shown repos; median "
-            "per-repo average wait: 3.0 h.")
+            "per-repo average wait: 3.00 h.")
 
     def test_empty_responsiveness_card_describes_empty_state(self):
         svg = responsiveness.render_responsiveness(

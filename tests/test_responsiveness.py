@@ -62,7 +62,7 @@ class TestResponsivenessGolden(unittest.TestCase):
         rows = [resp.Scored(10, 3, 0.5, 'outside/a<&'),
                 resp.Scored(3.145, 1200, 48, 'outside/' + 'long' * 10)]
         svg = resp.render_responsiveness(resp.THEMES['tokyonight'], rows)
-        expected = '<svg xmlns="http://www.w3.org/2000/svg" width="520" height="159" viewBox="0 0 520 159" role="img" aria-labelledby="responsiveness-title responsiveness-desc" font-family="JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace">\n  <title id="responsiveness-title">External responsiveness</title>\n  <desc id="responsiveness-desc">Measured external PRs: 1203 across 2 shown repos; median per-repo average wait: 1.0 d.</desc>\n  <defs>\n    <linearGradient id="bgGrad" x1="0" y1="0" x2="0" y2="1">\n      <stop offset="0" stop-color="#1a1b26"/>\n      <stop offset="1" stop-color="#16161e"/>\n    </linearGradient>\n    <pattern id="grain" patternUnits="userSpaceOnUse" width="3" height="3">\n      <rect width="3" height="1" fill="white" fill-opacity="0.012"/>\n    </pattern>\n  </defs>\n  <rect width="520" height="159" rx="8" fill="url(#bgGrad)"/>\n  <rect width="520" height="159" rx="8" fill="url(#grain)"/>\n  <rect width="520" height="159" rx="8" fill="none" stroke="#2a2e42" stroke-width="1"/>\n  \n  <text x="20" y="34" fill="#e0af68" font-size="14" font-weight="600">external responsiveness</text>\n  <text x="20" y="52" fill="#7a82a2" font-size="11">how fast my work lands outside my own account</text>\n  <line x1="20" y1="64" x2="500" y2="64" stroke="#2a2e42"/>\n  <text x="20" y="88" fill="#7a82a2" font-size="10">repo</text><text x="300" y="88" text-anchor="end" fill="#7a82a2" font-size="10">PRs</text><text x="390" y="88" text-anchor="end" fill="#7a82a2" font-size="10">avg wait</text><text x="500" y="88" text-anchor="end" fill="#7a82a2" font-size="10">responsiveness</text>\n  <text x="20" y="105" fill="#c0caf5" font-size="11">outside/a&lt;&amp;</text><text x="300" y="105" text-anchor="end" fill="#7dcfff" font-size="11">3</text><text x="390" y="105" text-anchor="end" fill="#e0af68" font-size="11">30 min</text><text x="500" y="105" text-anchor="end" fill="#9ece6a" font-size="11" font-weight="500">10.00</text><rect x="20" y="110" width="480" height="3" rx="1.5" fill="#2a2e42" fill-opacity="0.35"/><rect x="20" y="110" width="480.0" height="3" rx="1.5" fill="#9ece6a"/>\n  <text x="20" y="127" fill="#c0caf5" font-size="11">outside/longlonglonglonglonglongl…</text><text x="300" y="127" text-anchor="end" fill="#7dcfff" font-size="11">1200</text><text x="390" y="127" text-anchor="end" fill="#e0af68" font-size="11">2.0 d</text><text x="500" y="127" text-anchor="end" fill="#9ece6a" font-size="11" font-weight="500">3.15</text><rect x="20" y="132" width="480" height="3" rx="1.5" fill="#2a2e42" fill-opacity="0.35"/><rect x="20" y="132" width="151.0" height="3" rx="1.5" fill="#9ece6a"/>\n</svg>'
+        expected = '<svg xmlns="http://www.w3.org/2000/svg" width="520" height="159" viewBox="0 0 520 159" role="img" aria-labelledby="responsiveness-title responsiveness-desc" font-family="JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace">\n  <title id="responsiveness-title">External responsiveness</title>\n  <desc id="responsiveness-desc">Measured external PRs: 1203 across 2 shown repos; median per-repo average wait: 1.01 d.</desc>\n  <defs>\n    <linearGradient id="bgGrad" x1="0" y1="0" x2="0" y2="1">\n      <stop offset="0" stop-color="#1a1b26"/>\n      <stop offset="1" stop-color="#16161e"/>\n    </linearGradient>\n    <pattern id="grain" patternUnits="userSpaceOnUse" width="3" height="3">\n      <rect width="3" height="1" fill="white" fill-opacity="0.012"/>\n    </pattern>\n  </defs>\n  <rect width="520" height="159" rx="8" fill="url(#bgGrad)"/>\n  <rect width="520" height="159" rx="8" fill="url(#grain)"/>\n  <rect width="520" height="159" rx="8" fill="none" stroke="#2a2e42" stroke-width="1"/>\n  \n  <text x="20" y="34" fill="#e0af68" font-size="14" font-weight="600">external responsiveness</text>\n  <text x="20" y="52" fill="#7a82a2" font-size="11">how fast my work lands outside my own account</text>\n  <line x1="20" y1="64" x2="500" y2="64" stroke="#2a2e42"/>\n  <text x="20" y="88" fill="#7a82a2" font-size="10">repo</text><text x="300" y="88" text-anchor="end" fill="#7a82a2" font-size="10">PRs</text><text x="390" y="88" text-anchor="end" fill="#7a82a2" font-size="10">avg wait</text><text x="500" y="88" text-anchor="end" fill="#7a82a2" font-size="10">responsiveness</text>\n  <text x="20" y="105" fill="#c0caf5" font-size="11">outside/a&lt;&amp;</text><text x="300" y="105" text-anchor="end" fill="#7dcfff" font-size="11">3</text><text x="390" y="105" text-anchor="end" fill="#e0af68" font-size="11">30 min</text><text x="500" y="105" text-anchor="end" fill="#9ece6a" font-size="11" font-weight="500">10.0</text><rect x="20" y="110" width="480" height="3" rx="1.5" fill="#2a2e42" fill-opacity="0.35"/><rect x="20" y="110" width="480.0" height="3" rx="1.5" fill="#9ece6a"/>\n  <text x="20" y="127" fill="#c0caf5" font-size="11">outside/longlonglonglonglonglongl…</text><text x="300" y="127" text-anchor="end" fill="#7dcfff" font-size="11">1.20k</text><text x="390" y="127" text-anchor="end" fill="#e0af68" font-size="11">2.00 d</text><text x="500" y="127" text-anchor="end" fill="#9ece6a" font-size="11" font-weight="500">3.15</text><rect x="20" y="132" width="480" height="3" rx="1.5" fill="#2a2e42" fill-opacity="0.35"/><rect x="20" y="132" width="151.0" height="3" rx="1.5" fill="#9ece6a"/>\n</svg>'
         self.assertEqual(svg, expected)
 
 
@@ -267,19 +267,19 @@ class FormatDuration(unittest.TestCase):
         self.assertEqual(resp.fmt_duration(59 / 60), "59 min")
 
     def test_the_minute_hour_boundary_never_prints_60_min(self):
-        self.assertEqual(resp.fmt_duration(59.7 / 60), "1.0 h")
-        self.assertEqual(resp.fmt_duration(1.0), "1.0 h")
+        self.assertEqual(resp.fmt_duration(59.7 / 60), "1.00 h")
+        self.assertEqual(resp.fmt_duration(1.0), "1.00 h")
 
     def test_hours(self):
-        self.assertEqual(resp.fmt_duration(3.14), "3.1 h")
+        self.assertEqual(resp.fmt_duration(3.14), "3.14 h")
         self.assertEqual(resp.fmt_duration(23.9), "23.9 h")
 
     def test_the_hour_day_boundary_never_prints_24_h(self):
-        self.assertEqual(resp.fmt_duration(23.99), "1.0 d")
-        self.assertEqual(resp.fmt_duration(24.0), "1.0 d")
+        self.assertEqual(resp.fmt_duration(23.99), "1.00 d")
+        self.assertEqual(resp.fmt_duration(24.0), "1.00 d")
 
     def test_days(self):
-        self.assertEqual(resp.fmt_duration(57.6), "2.4 d")
+        self.assertEqual(resp.fmt_duration(57.6), "2.40 d")
         self.assertEqual(resp.fmt_duration(24 * 77), "77.0 d")
 
 
@@ -341,9 +341,9 @@ class RenderCard(unittest.TestCase):
         self.assertIn("external responsiveness", svg)
         self.assertIn("a/x", svg)
         self.assertIn(">3</text>", svg)
-        self.assertIn("1.0 h", svg)            # mean of a/x (n=3 fallback)
-        self.assertIn("10.00", svg)
-        self.assertIn("2.0 d", svg)
+        self.assertIn("1.00 h", svg)            # mean of a/x (n=3 fallback)
+        self.assertIn("10.0", svg)
+        self.assertIn("2.00 d", svg)
 
     def test_the_card_carries_no_bookkeeping_footer(self):
         """The card is a leaderboard, not a report: the floor, the top-N cut and the

@@ -30,7 +30,7 @@ def _load_common():
 common = _load_common()
 # Alias kept so tests can patch the clock.
 time = common.time
-REQUIRED_COMMON = 20
+REQUIRED_COMMON = 21
 common.check_version(REQUIRED_COMMON)
 THEMES = common.THEMES
 API = 'https://api.github.com'
@@ -209,7 +209,7 @@ def fetch_scores(token, store=None):
 def rank_repositories(scores):
     ranked = sorted(scores, key=lambda item: (-item[1], item[0].lower(), item[0]))[:5]
     top = ranked[0][1] if ranked else 0
-    return [(name, f'{raw * 10 / top if top else 0:.2f}', stars, forks, views)
+    return [(name, raw * 10 / top if top else 0, stars, forks, views)
             for name, raw, stars, forks, views in ranked]
 
 
@@ -220,7 +220,7 @@ def render_popularity(C, user, scores):
   <text x="20" y="34" fill="{C['gold']}" font-size="14" font-weight="600">repo popularity</text>
   <text x="20" y="52" fill="{C['dim']}" font-size="11">popularity of my public repositories</text>
   <line x1="20" y1="64" x2="500" y2="64" stroke="{C['border']}"/>"""
-    table_rows = [common.TableRow(name, float(score),
+    table_rows = [common.TableRow(name, score,
                                   (common.fmt_short(stars), common.fmt_short(views),
                                    common.fmt_short(forks)))
                   for name, score, stars, forks, views in rows]
@@ -229,7 +229,7 @@ def render_popularity(C, user, scores):
         [(290, 'stars', C['cyan']), (340, 'views', C['dim']), (390, 'forks', C['gold'])],
         score_label='popularity', accent=C['green'], empty='no public repositories')
     body += "\n  " + "\n  ".join(parts)
-    summary = '; '.join(f'{name}: {score}' for name, score, _, _, _ in rows) or 'no public repositories'
+    summary = '; '.join(f'{name}: {score:.2f}' for name, score, _, _, _ in rows) or 'no public repositories'
     desc = (f'Top repositories for {login}. {summary}. '
             'Scores relative to the leader; traffic covers the last 14 days.')
     return common.base_card(C, 520, y + 10, body, card='popularity',

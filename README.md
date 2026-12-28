@@ -112,7 +112,7 @@ and live code does not decay because surviving lines already describe current
 impact.
 
 Display scores are renormalised so the strongest row in each section reads
-10.00, anchored on **every** scored repo rather than the rendered five — a repo
+10.0, anchored on **every** scored repo rather than the rendered five — a repo
 falling out of the top five therefore cannot rescale the rows that remain.
 Decay shows up in the ranking and in the gaps between rows, not in the leader's
 own number.
@@ -455,8 +455,8 @@ nonempty repositories and corrupt histories remain errors.
 
 Only the top five repositories appear, sorted by descending score and then
 case-insensitive owner/repository name (canonical casing breaks remaining
-ties). Scores display as `raw × 10 / top raw` to two decimals: the leader is
-10.00, tied leaders share 10.00, and an all-zero population shows 0.00.
+ties). Scores display as `raw × 10 / top raw` to three significant digits: the leader
+is 10.0, tied leaders share 10.0, and an all-zero population shows 0.00.
 Raw scores are never displayed.
 
 Every run fetches all API data and clones anew; there is no cache or

@@ -137,7 +137,7 @@ class Graph(unittest.TestCase):
 
     def test_cap_is_disclosed_and_total_is_separate_from_sample(self):
         svg = self.render([DATES[0]] * 40000, 50000)
-        self.assertIn('50,000 stars', svg)
+        self.assertIn('>50.0k stars<', svg)
         self.assertIn('first 40,000', svg)
         self.assertIn('current stargazers only', svg)
         self.assertIn('V 110.40 H 500.00', svg)

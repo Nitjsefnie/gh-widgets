@@ -23,7 +23,7 @@ def _load_common():
 
 
 common = _load_common()
-REQUIRED_COMMON = 20
+REQUIRED_COMMON = 21
 common.check_version(REQUIRED_COMMON)
 THEMES = common.THEMES
 gql = common.gql
@@ -119,7 +119,7 @@ def render_stars(C, repo, history, now=None):
     display_repo = repo if len(repo) <= 68 else repo[:65] + '...'
     parts = [
         f'<text x="20" y="34" fill="{C["gold"]}" font-size="14" font-weight="600">star history</text>',
-        f'<text x="500" y="34" text-anchor="end" fill="{C["cyan"]}" font-size="14">{total:,} stars</text>',
+        f'<text x="500" y="34" text-anchor="end" fill="{C["cyan"]}" font-size="14">{common.fmt_short(total)} stars</text>',
         f'<text x="20" y="52" fill="{C["dim"]}" font-size="11">{common.xml_escape(display_repo)}</text>',
         f'<line x1="20" y1="64" x2="500" y2="64" stroke="{C["border"]}"/>',
     ]

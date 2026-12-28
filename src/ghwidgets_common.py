@@ -91,7 +91,7 @@ take_last_acquisition = ghwidgets_journal.take_last_acquisition
 
 
 # Bumped on an interface change; each script pins the version it expects.
-COMMON_VERSION = 20
+COMMON_VERSION = 21
 
 
 # One import-time switch, shared by all instrumentation in this renderer.
@@ -724,20 +724,22 @@ def fetch_issues(token, login, max_pages: Optional[int] = 1000, gql_fn=None):
     return issues
 
 
+def fmt_sig(value):
+    # At three significant digits, 999.5 rounds to 1000.
+    size, unit = (1, "") if abs(value) < 999.5 else (1000, "k") if abs(value) < 999_500 else (1_000_000, "M")
+    value /= size
+    return f"{value:.{max(0, 2 - int(f'{value:.2e}'[-3:]))}f}{unit}"
+
+
 def fmt_short(n):
     n = int(n)
-    if abs(n) < 1000:
-        return str(n)
-    if abs(n) < 1_000_000:
-        return f"{n/1000:.1f}".rstrip("0").rstrip(".") + "k"
-    return f"{n/1_000_000:.1f}".rstrip("0").rstrip(".") + "M"
+    return str(n) if abs(n) < 1000 else fmt_sig(n)
 
 
 def xml_escape(s):
     s = _XML_FORBIDDEN.sub("", str(s))
-    return (s.replace("&", "&amp;").replace("<", "&lt;")
-            .replace(">", "&gt;").replace('"', "&quot;")
-            .replace("'", "&apos;"))
+    return (s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;").replace("'", "&apos;"))
 
 
 def xml_color(value, fallback="#888888"):
@@ -749,8 +751,7 @@ TableRow = namedtuple("TableRow", "repo score values")
 
 
 def render_score_table(C, y, rows, columns, *, score_label, accent, empty, top_n=None, relative=False):
-    # Columns are (x, heading, color). Relative scores anchor to every input row, before the top-N cut;
-    # already-scaled scores display their exact value.
+    # Columns are (x, heading, color). Relative scores anchor to every input row, before the top-N cut.
     parts = [
         f'<text x="20" y="{y}" fill="{C["dim"]}" font-size="10">repo</text>'
         + ''.join(f'<text x="{x}" y="{y}" text-anchor="end" fill="{C["dim"]}" font-size="10">{xml_escape(label)}</text>'
@@ -759,8 +760,7 @@ def render_score_table(C, y, rows, columns, *, score_label, accent, empty, top_n
     y += 17
     top = rows if top_n is None else rows[:top_n]
     if not top:
-        parts.append(f'<text x="20" y="{y}" fill="{C["dim"]}" font-size="11">'
-                     f'{xml_escape(empty)}</text>')
+        parts.append(f'<text x="20" y="{y}" fill="{C["dim"]}" font-size="11">{xml_escape(empty)}</text>')
         return parts, y + 16
     best = (max(row.score for row in rows) or 1) if relative else 10.0
     for row in top:
@@ -770,7 +770,7 @@ def render_score_table(C, y, rows, columns, *, score_label, accent, empty, top_n
             f'<text x="20" y="{y}" fill="{C["fg"]}" font-size="11">{xml_escape(label)}</text>'
             + ''.join(f'<text x="{x}" y="{y}" text-anchor="end" fill="{color}" font-size="11">{xml_escape(value)}</text>'
                       for (x, _, color), value in zip(columns, row.values))
-            + f'<text x="500" y="{y}" text-anchor="end" fill="{accent}" font-size="11" font-weight="500">{scaled:.2f}</text>'
+            + f'<text x="500" y="{y}" text-anchor="end" fill="{accent}" font-size="11" font-weight="500">{fmt_sig(scaled)}</text>'
             f'<rect x="20" y="{y + 5}" width="480" height="3" rx="1.5" fill="{C["border"]}" fill-opacity="0.35"/>'
             f'<rect x="20" y="{y + 5}" width="{max(row.score / best * 480, 2):.1f}" height="3" rx="1.5" fill="{accent}"/>')
         y += 22

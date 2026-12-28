@@ -1113,26 +1113,20 @@ class FmtShort(unittest.TestCase):
         self.assertEqual(common.fmt_short(999), "999")
         self.assertEqual(common.fmt_short(-999), "-999")
 
-    def test_thousands_get_a_k_suffix(self):
-        self.assertEqual(common.fmt_short(1234), "1.2k")
-        self.assertEqual(common.fmt_short(1500), "1.5k")
-        self.assertEqual(common.fmt_short(-1234), "-1.2k")
+    def test_three_digits_with_a_suffix_from_a_thousand_and_a_million(self):
+        for value, shown in ((1000, "1.00k"), (1151, "1.15k"), (3250, "3.25k"), (-1234, "-1.23k"),
+                             (45_678, "45.7k"), (416_000, "416k"), (999_499, "999k"),
+                             (999_500, "1.00M"), (999_999, "1.00M"), (4_560_000, "4.56M")):
+            self.assertEqual(common.fmt_short(value), shown)
 
-    def test_millions_get_an_m_suffix(self):
-        self.assertEqual(common.fmt_short(2_500_000), "2.5M")
-
-    def test_trailing_zero_is_dropped(self):
-        self.assertEqual(common.fmt_short(1000), "1k")
-        self.assertEqual(common.fmt_short(1_000_000), "1M")
-
-    def test_just_under_a_million_rounds_up_to_1000k(self):
-        # Rounding artifact locked in as documentation: 999_999 renders as
-        # "1000k", not "1M" — the k/M boundary is checked before rounding.
-        self.assertEqual(common.fmt_short(999_999), "1000k")
+    def test_a_measured_value_keeps_three_digits_at_every_size(self):
+        for value, shown in ((0, "0.00"), (0.0812, "0.0812"), (0.85, "0.850"), (7.07, "7.07"),
+                             (9.996, "10.0"), (58.3, "58.3"), (99.96, "100"), (999.5, "1.00k")):
+            self.assertEqual(common.fmt_sig(value), shown)
 
     def test_non_int_input_is_coerced(self):
         self.assertEqual(common.fmt_short("42"), "42")
-        self.assertEqual(common.fmt_short(1234.0), "1.2k")
+        self.assertEqual(common.fmt_short(1234.0), "1.23k")
 
 
 class BaseCard(unittest.TestCase):
