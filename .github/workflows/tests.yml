@@ -249,13 +249,11 @@ jobs:
     # Blind spots: nested Python children and non-Python subprocesses (the renderers' git calls) are not
     # counted, so a commit moving a renderer's work into git shows that entry flat; the gross wall smoke
     # bound is the net. The gate detects a gross step change, not a 20% regression.
-    #
     # The CPU-side alternatives were measured on ubuntu24 image 20260927.320.1, kernel 6.17.0-1022-azure:
     #   36811152307  Instruction counts: perf_event_paranoid is 4 and `perf stat -e instructions` exits 255.
     #   36812466498  Syscall counts: `strace -f -c` is deterministic (870 calls, 89 errors) but costs 12.8x
     #                the work it measures (64830-75870 ms per bench round against 5053-6215 ms untraced).
     # An instrument the cell cannot use, or one that costs more than what it measures, does not belong in the gate.
-    #
     # Wall time is not a magnitude: a multi-tenant runner's steal time, neighbours, core and CPU model all
     # move it. Paired wall-clock A/B is not valid anywhere (#81), so this job does not check out the last release.
     # The probe step prints perf_event_paranoid and yama ptrace_scope beside the instrument in use.
@@ -265,7 +263,6 @@ jobs:
     # The ratchet acts on that maximum, so an improvement lowers the ceiling. Until main's ratchet seeds
     # the first statement counts, `entries` is empty, only the wall smoke bound is armed, and the compare
     # steps pass with the seed note.
-    #
     # Tolerance is 0.05: the observed spread is ~0.002%, so an ordinary run passes by orders of magnitude
     # and a doubled program cannot. test_baseline.py recomputes every ceiling from the document.
     # The gate compares a per-run MINIMUM against a recorded MAXIMUM.
