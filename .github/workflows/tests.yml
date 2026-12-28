@@ -235,6 +235,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.audit == 'run'
     uses: $/.github/workflows/audit.yml
+    permissions:
+      contents: read
+      issues: write
 
   speed:
     # Judges a load-invariant COUNTER, not elapsed time: scripts/ci/counter.py counts the measured
