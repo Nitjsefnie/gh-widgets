@@ -18,6 +18,15 @@ updates:
     commit-message:
       prefix: "build"
       include: scope
+    groups:
+      pip:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      pip-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
 
   # Actions are SHA-pinned with the version in a trailing comment; this
   # entry is not optional: without Dependabot a SHA pin is simply frozen

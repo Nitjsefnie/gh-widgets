@@ -168,12 +168,18 @@ The aggregate job in `tests.yml` reports on every pull request and push to
 it instead of the path-filtered gates. The `changes` job decides which gates
 apply to each change, and the aggregate also folds two cross-workflow
 verdicts waited for on the head SHA: the `gitleaks` job of `secrets.yml` and
-the `size-baseline` job of `size-baseline.yml`.
+the `size-baseline` job of `size-baseline.yml`. The workflow lint (the
+`actionlint` job) and the freshness step (in the `gates` job) live in
+`tests.yml` rather than in workflows of their own so that `aggregate` takes
+their results through `needs` instead of waiting on another workflow's run, and
+so that the lint takes its path filter from `changes`. The `pyright` job runs
+pyright directly rather than through `Nitjsefnie-Actions/type-ratchet` because
+any type error fails it, so there is no error count to ratchet down.
 
-Dependabot groups GitHub Actions version and security updates separately.
-Each group keeps CodeQL's init and analyze pins together. Updating only one
-breaks the scan. `applies-to: version-updates` is GitHub's default, written out
-so each group names the updates it takes; `tests/test_ci_workflows.py` checks
+Dependabot groups each ecosystem's version and security updates separately.
+Each GitHub Actions group keeps CodeQL's init and analyze pins together.
+Updating only one breaks the scan. `applies-to: version-updates` is GitHub's
+default, written out so each group names the updates it takes; `tests/test_ci_workflows.py` checks
 both values.
 
 The other workflow files in `.github/workflows/` are:
@@ -191,7 +197,9 @@ The other workflow files in `.github/workflows/` are:
   assets to build or replace.
 - `codeql.yml` — weekly and manual scans pick up new queries. The
   path-aware `analyze` job in `tests.yml` already covers pull requests and
-  pushes to `main`, so the weekly workflow needs no push trigger.
+  pushes to `main`, so the weekly workflow needs no push trigger. Having
+  none to carry `paths-ignore`, it excludes `docs` through the CodeQL config,
+  as the `analyze` job does.
 - `scorecard.yml` — retries a failed artifact upload twice inline to recover
   from transient failures within Scorecard's list of allowed actions.
 - `audit.yml` — scans `requirements/*.txt` and installs the audit tool from
