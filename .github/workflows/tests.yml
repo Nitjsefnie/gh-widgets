@@ -70,7 +70,7 @@ jobs:
         with:
           persist-credentials: false
       - id: plan
-        uses: Nitjsefnie-Actions/test-ratchet/plan@2f597ef7ce2a66f28095434d7642ccf8a2bf1025 # v2.7.0
+        uses: Nitjsefnie-Actions/test-ratchet/plan@e42b93c734dfaf310bbfb64501b517878cc06dc7 # v2.7.2
         with:
           tests: tests/**/test_*.py
           times: .github/test-times.json
@@ -128,7 +128,7 @@ jobs:
           # Undefined on the other five cells, so it reads as "" there.
           GH_WIDGETS_REQUIRE_GIT_FAME: ${{ matrix.measured }}
           GH_WIDGETS_TEST_TIMEOUT: "120"  # tests/_ghw_watchdog.py
-        uses: Nitjsefnie-Actions/test-ratchet/run@2f597ef7ce2a66f28095434d7642ccf8a2bf1025 # v2.7.0
+        uses: Nitjsefnie-Actions/test-ratchet/run@e42b93c734dfaf310bbfb64501b517878cc06dc7 # v2.7.2
         with:
           runner: pytest
           tests: tests/**/test_*.py
@@ -154,7 +154,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: Nitjsefnie-Actions/test-ratchet/report@2f597ef7ce2a66f28095434d7642ccf8a2bf1025 # v2.7.0
+      - uses: Nitjsefnie-Actions/test-ratchet/report@e42b93c734dfaf310bbfb64501b517878cc06dc7 # v2.7.2
         with:
           github-token: ${{ github.token }}
           cell: ubuntu-latest-py3.15
@@ -1011,7 +1011,7 @@ jobs:
 
       - name: Refuse a commit whose scope names a workflow outside the ci type
         # After freshness: both fetch main and must read the rebased head.
-        uses: Nitjsefnie-Actions/commit-scopes@8de5cf8631e2cbb0069ebf840918c07ff5f05f74 # v1.1.0
+        uses: Nitjsefnie-Actions/commit-scopes@20534b5fc127f996cc0877dadd829f4b81f15af8 # v1.1.1
         with:
           workflow-stems: 'true'
 
