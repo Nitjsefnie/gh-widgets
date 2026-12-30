@@ -201,7 +201,7 @@ def fetch_scores(token, store=None):
             score = (repository['stargazers_count'] * 50 + repository['forks_count'] * 40
                      + outsiders * 5 + clones * 2 + views)
             scores.append((repository['full_name'], score,
-                           repository['stargazers_count'], repository['forks_count'], views))
+                           repository['stargazers_count'], repository['forks_count'], views, clones))
     return user, scores
 # pylint: enable=too-many-locals
 
@@ -209,8 +209,8 @@ def fetch_scores(token, store=None):
 def rank_repositories(scores):
     ranked = sorted(scores, key=lambda item: (-item[1], item[0].lower(), item[0]))[:5]
     top = ranked[0][1] if ranked else 0
-    return [(name, raw * 10 / top if top else 0, stars, forks, views)
-            for name, raw, stars, forks, views in ranked]
+    return [(name, raw * 10 / top if top else 0, stars, forks, views, clones)
+            for name, raw, stars, forks, views, clones in ranked]
 
 
 def render_popularity(C, user, scores):
@@ -222,14 +222,14 @@ def render_popularity(C, user, scores):
   <line x1="20" y1="64" x2="500" y2="64" stroke="{C['border']}"/>"""
     table_rows = [common.TableRow(name, score,
                                   (common.fmt_short(stars), common.fmt_short(views),
-                                   common.fmt_short(forks)))
-                  for name, score, stars, forks, views in rows]
+                                   common.fmt_short(clones), common.fmt_short(forks)))
+                  for name, score, stars, forks, views, clones in rows]
     parts, y = common.render_score_table(
         C, 88, table_rows,
-        [(290, 'stars', C['cyan']), (340, 'views', C['dim']), (390, 'forks', C['gold'])],
+        [(285, 'stars', C['cyan']), (330, 'views', C['dim']), (382, 'cloners', C['purple']), (425, 'forks', C['gold'])],
         score_label='popularity', accent=C['green'], empty='no public repositories')
     body += "\n  " + "\n  ".join(parts)
-    summary = '; '.join(f'{name}: {score:.2f}' for name, score, _, _, _ in rows) or 'no public repositories'
+    summary = '; '.join(f'{name}: {score:.2f}' for name, score, *_ in rows) or 'no public repositories'
     desc = (f'Top repositories for {login}. {summary}. '
             'Scores relative to the leader; traffic covers the last 14 days.')
     return common.base_card(C, 520, y + 10, body, card='popularity',

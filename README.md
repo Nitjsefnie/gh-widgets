@@ -457,7 +457,8 @@ Only the top five repositories appear, sorted by descending score and then
 case-insensitive owner/repository name (canonical casing breaks remaining
 ties). Scores display as `raw × 10 / top raw` to three significant digits: the leader
 is 10.0, tied leaders share 10.0, and an all-zero population shows 0.00.
-Raw scores are never displayed.
+Raw scores are never displayed. Beside the score, each row shows the
+repository's stars, unique visitors (`views`), unique cloners and forks.
 
 Every run fetches all API data and clones anew; there is no cache or
 `--resync`. `GH_WIDGETS_OUT_DIR`, `GH_WIDGETS_THEME`, `GH_TOKEN`, `GH_WIDGETS_GH_TOKEN_FILE` and their CLI
