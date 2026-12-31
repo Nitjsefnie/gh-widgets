@@ -148,7 +148,8 @@ query($login: String!, $cursor: String) {
         nameWithOwner
         stargazerCount
         forkCount
-        languages(first: 10, orderBy: {field: SIZE, direction: DESC}) {
+        languages(first: 100, orderBy: {field: SIZE, direction: DESC}) {
+          totalSize
           edges { size node { name color } }
         }
       }
@@ -429,15 +430,15 @@ def compute_streak(weeks):
 
 
 def aggregate_languages(repos):
-    totals = {}
-    colors = {}
+    totals, colors, grand = {}, {}, 0
     for r in repos:
+        # totalSize also counts languages past the 100 listed; a cache from before it was fetched lacks it.
+        grand += r["languages"].get("totalSize") or sum(e["size"] for e in r["languages"]["edges"])
         for e in r["languages"]["edges"]:
             name = e["node"]["name"]
             totals[name] = totals.get(name, 0) + e["size"]
             colors[name] = e["node"]["color"] or "#888888"
-    grand = sum(totals.values()) or 1
-    return sorted(((n, s, s / grand * 100, colors[n])
+    return sorted(((n, s, s / (grand or 1) * 100, colors[n])
                    for n, s in totals.items()),
                   key=lambda x: -x[1])
 

@@ -645,6 +645,13 @@ class ProfilePagination(unittest.TestCase):
         self.assertEqual(languages[0][0], "Python")
         self.assertEqual(languages[0][1], 500)
 
+    def test_languages_past_the_listed_ones_count_in_the_total(self):
+        node = repo_node(edges=[(100, "Rust", "#dea584"), (50, "C", "#555555")])
+        cut = {"languages": {**node["languages"], "totalSize": 200}}
+        self.assertEqual([(name, round(pct, 1)) for name, _, pct, _ in render.aggregate_languages([cut, node])],
+                         [("Rust", 57.1), ("C", 28.6)])
+        self.assertIn("languages(first: 100", render.REPO_QUERY)
+
     def test_every_organization_reaches_the_insider_set(self):
         user = self.fetched(self.paged_api())
         self.assertEqual(
