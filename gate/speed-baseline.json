@@ -9,7 +9,7 @@
     "unit-suite": {
       "metric": "statement_count",
       "tolerance": 0.05,
-      "population": "ccdc7cc237c2dfe64583e69e7cc5d6a05b5824cfd7fbc64c054e645f5cdad52f",
+      "population": "62565a60f18dcef39d8c125d01e6c060f26d4ff6745117a603a3d5163168312f",
       "entries": {
         "counter::unit-suite": {
           "min": 79559531.0,

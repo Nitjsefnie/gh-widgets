@@ -335,8 +335,9 @@ renderer caches the data that cannot change and refetches only what can.
   details. Do not use either cache as an interchange format for another
   process; use the versioned `ghwidgets_data` API instead.
 - Settled calendar days and `MERGED` pull requests are cached. Open and closed
-  PRs, issues, and the trailing 7 days of calendar are refetched every run —
-  closed items can be reopened, so they are never treated as final.
+  PRs, issues, and the calendar from the last cached day on, at least the
+  trailing 7 days, are refetched every run — closed items can be reopened, so
+  they are never treated as final.
 - A cold cache backfills the year in 12 monthly windows rather than one
   full-year request, so the first run cannot trip the node limit.
 - If a fetch fails and a cache exists, the widgets render from cache and the

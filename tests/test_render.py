@@ -474,30 +474,25 @@ class WindowedCalendar(unittest.TestCase):
         for prev, cur in zip(dates, dates[1:]):
             self.assertEqual((cur - prev).days, 1)
 
-    def test_warm_path_still_fetches_a_single_7_day_window(self):
-        all_days = recent_days(30)
-        today = datetime.datetime.now(datetime.timezone.utc).date()
-        cutoff = (today - datetime.timedelta(days=6)).isoformat()
-        cached = {d: c for d, c in all_days.items() if d < cutoff}
-
+    def test_warm_path_fetches_from_the_last_cached_day_at_least_7_days(self):
+        # The cache ends on the last run's day, whose count is still partial.
+        all_days = recent_days(365)
+        now = datetime.datetime.now(datetime.timezone.utc)
         api = FakeAPI()
         api.full_calendar = all_days
         with mock.patch.object(render, "gql", api), \
                 mock.patch.dict(os.environ, {"GH_WIDGETS_GH_EXTRA_ORGS": ""}):
-            user_cold, cold_days = render.fetch("t", "me")
-            api.calls.clear()
-            user_warm, warm_days = render.fetch("t", "me", cached)
-
-        self.assertEqual(cold_days, warm_days)
-        self.assertEqual(user_cold["contributionsCollection"],
-                         user_warm["contributionsCollection"])
-
-        window_vars = self.calendar_vars(api)
-        self.assertEqual(len(window_vars), 1)
-        self.assertIn("from", window_vars[0])
-        span = (datetime.datetime.fromisoformat(window_vars[0]["to"])
-                - datetime.datetime.fromisoformat(window_vars[0]["from"]))
-        self.assertEqual(span.days, 7)
+            cold = render.fetch("t", "me")
+            year = (now.date() - render.one_year_ago(now)).days
+            for gap, span, windows in ((0, 7, 1), (6, 7, 1), (20, 20, 1), (60, 60, 3), (400, year, 12)):
+                with self.subTest(gap=gap):
+                    last = (now.date() - datetime.timedelta(days=gap)).isoformat()
+                    api.calls.clear()
+                    warm = render.fetch("t", "me", {**{d: c for d, c in all_days.items() if d < last}, last: 99})
+                    self.assertEqual(warm, cold)
+                    asked = self.calendar_vars(api)
+                    self.assertLessEqual(len(asked), windows)
+                    self.assertEqual((now.date() - datetime.datetime.fromisoformat(asked[0]["from"]).date()).days, span)
 
 
 class DurabilityFallback(unittest.TestCase):

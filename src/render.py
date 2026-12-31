@@ -306,8 +306,8 @@ def fetch_extra_org_stats(token, org_logins, max_pages=PROFILE_MAX_PAGES):
 def fetch(token, login, cached_days=None, max_pages=PROFILE_MAX_PAGES):
     # GitHub's GraphQL node-limit estimator rejects the combined repos x languages and
     # calendar query (RESOURCE_LIMITS_EXCEEDED), and the full-year calendar alone exceeds
-    # it, so the calendar is fetched in windows: the trailing 7 days on a warm cache (the
-    # only days that can still move), 12 monthly windows on a cold cache or --resync.
+    # it, so the calendar is fetched in monthly windows: all 12 on a cold cache or --resync,
+    # on a warm one those from the last cached day (its count was partial), at least 7 days back.
     # Returns (user, days); `days` is the date -> count map to cache.
     #
     # Three connections, each walked to its own end: a combined query would re-send all
@@ -341,29 +341,18 @@ def fetch(token, login, cached_days=None, max_pages=PROFILE_MAX_PAGES):
       }
     }
     """
-    if cached_days is None:
-        # Windows share boundaries and merge oldest-first, so a boundary day
-        # reported twice keeps the newer window's count.
-        days = {}
-        for from_, to in monthly_windows(now):
-            cal = gql(token, q_window, {
-                "login": login,
-                "from": from_.isoformat(timespec="seconds"),
-                "to": to.isoformat(timespec="seconds"),
-            })["user"]["contributionsCollection"]["contributionCalendar"]
-            for w in cal["weeks"]:
-                for d in w["contributionDays"]:
-                    days[d["date"]] = d["contributionCount"]
-    else:
-        cal = gql(token, q_window, {
-            "login": login,
-            "from": (now - timedelta(days=7)).isoformat(timespec="seconds"),
-            "to": now.isoformat(timespec="seconds"),
-        })["user"]["contributionsCollection"]["contributionCalendar"]
-        days = dict(cached_days)
-        for w in cal["weeks"]:
-            for d in w["contributionDays"]:
-                days[d["date"]] = d["contributionCount"]
+    windows = monthly_windows(now)
+    if cached_days is not None:
+        start = min([now - timedelta(days=7), *(
+            datetime.fromisoformat(d).replace(tzinfo=timezone.utc) for d in sorted(cached_days)[-1:])])
+        windows = [(max(from_, start), to) for from_, to in windows if to > start]
+    # Merged oldest-first, so a boundary day reported twice keeps the newer window's count.
+    days = dict(cached_days or {})
+    for from_, to in windows:
+        for w in gql(token, q_window, {
+            "login": login, "from": from_.isoformat(timespec="seconds"), "to": to.isoformat(timespec="seconds"),
+        })["user"]["contributionsCollection"]["contributionCalendar"]["weeks"]:
+            days.update((d["date"], d["contributionCount"]) for d in w["contributionDays"])
     days = prune_days(days, now)
     user["contributionsCollection"] = {"contributionCalendar": calendar_from_days(days)}
     return user, days
