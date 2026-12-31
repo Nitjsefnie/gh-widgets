@@ -695,6 +695,14 @@ def parse_args():
     return args, token
 
 
+def public_prs(token, user, prs):
+    # A merged PR stays cached after its repository is deleted or made private.
+    insiders = common.insider_set(user["login"], [o["login"] for o in common.admin_orgs(user["organizations"]["nodes"])])
+    repos = sorted({pr["repository"]["nameWithOwner"] for pr in prs if common.is_external(pr, insiders)})
+    gone = set(repos) - set(common.share.public_now(token, repos, gql, common.timing_sleep, dropped_from="the external card"))
+    return [pr for pr in prs if pr["repository"]["nameWithOwner"] not in gone]
+
+
 def load_inputs(args, token, cache_file):
     share_path = common.share.begin()
     cache = {} if args.resync else load_cache(cache_file)
@@ -730,6 +738,8 @@ def load_inputs(args, token, cache_file):
             prs = list(prs_by_id.values())
         else:
             prs_by_id = results["fetch_pull_requests"][1]
+        phase = "fetch_public_repos"
+        results[phase] = public_prs(token, user, prs)
     except Exception as exc:
         # A failed fetch (after gql's retries) renders from cache, but only a complete one.
         if not cache_complete(cache):
@@ -750,7 +760,7 @@ def load_inputs(args, token, cache_file):
         "prs": prs_by_id,
         "issues": issues,
     })
-    return user, prs, issues, None
+    return user, results["fetch_public_repos"], issues, None
 
 
 ExternalCounts = namedtuple(

@@ -66,8 +66,8 @@ class AcquisitionOverlap(unittest.TestCase):
                 recorder.report("profile")
         line = next(line for line in text.getvalue().splitlines() if 'graphql /graphql:' in line)
         observed = api.report(line.strip())
-        # 3 profile requests + 12 sequential calendar windows + 2 PR + 2 issue pages.
-        self.assertEqual(sum(api.counts.values()), 19, observed)
+        # 3 profile requests + 12 sequential calendar windows + 2 PR + 2 issue pages + 1 repository visibility batch.
+        self.assertEqual(sum(api.counts.values()), 20, observed)
         self.assertEqual(len(prs), 4)
         self.assertEqual(len(issues), 2)
         self.assertEqual(user["login"], "me")
@@ -80,7 +80,7 @@ class AcquisitionOverlap(unittest.TestCase):
                        if _profile_kind(query) == 'authored'
                        and any(start < other_end and other_start < end for other_start, other_end in own)]
         self.assertTrue(overlapping, f"no authored request overlapped the profile walks: {observed}")
-        self.assertIn('count=19', line)
+        self.assertIn('count=20', line)
         concurrent = re.search(r'concurrent=([\d.]+)s', line)
         assert concurrent is not None
         self.assertGreater(float(concurrent[1]), 0, observed)

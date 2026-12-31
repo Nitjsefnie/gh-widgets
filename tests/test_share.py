@@ -360,5 +360,49 @@ class ShareValidation(unittest.TestCase):
             self.assertEqual(loaded["prs"][0]["id"], "P1")
 
 
+class PullRequestCache(unittest.TestCase):
+    def big_numbers(self, svg):
+        # The six 36px figures on external.svg, in render order:
+        # PR opened/merged/repos, then issue opened/accepted/repos.
+        return re.findall(r'font-size="36"[^>]*>([^<]+)</text>', svg)
+
+    def test_open_to_merged_transition_counts_exactly_once(self):
+        with _ghw_temp.tempdir() as td:
+            cache_file = Path(td) / "cache.json"
+            out = Path(td) / "out"
+            api = test_render.FakeAPI()
+            api.full_calendar = test_render.recent_days(3)
+            pr = {"id": "P1", "merged": False, "repository": test_render.EXTERNAL_REPO}
+
+            api.pr_pages = [[pr]]
+            test_render.run_main(api, out, cache_file)
+            nums = self.big_numbers((out / "external.svg").read_text())
+            self.assertEqual(nums[:3], ["1", "0", "1"])
+
+            # Run 2 (warm): the merged PR no longer comes back from the OPEN/CLOSED
+            # query, so it must move to the cached half and count once.
+            api.calls.clear()
+            api.pr_pages = [[]]
+            api.looked_up = {"P1": {**pr, "merged": True}}
+            test_render.run_main(api, out, cache_file)
+            nums = self.big_numbers((out / "external.svg").read_text())
+            self.assertEqual(nums[:3], ["1", "1", "1"])
+
+            pr_queries = [q for q, _ in api.calls if "pullRequests" in q]
+            self.assertEqual(len(pr_queries), 2)
+            self.assertIn("[OPEN, CLOSED]", pr_queries[0])
+            self.assertNotIn("MERGED", pr_queries[0])
+            # A warm run also makes one single-page MERGED sweep, so a PR opened and
+            # merged between renders is not lost.
+            self.assertIn("[MERGED]", pr_queries[1])
+            self.assertTrue(profile.load_cache(cache_file)["prs"]["P1"]["merged"])
+
+            # Run 3: the repository is gone, so its PR stays cached but leaves the card.
+            api.gone_repos = {test_render.EXTERNAL_REPO["nameWithOwner"]}
+            test_render.run_main(api, out, cache_file)
+            self.assertEqual(self.big_numbers((out / "external.svg").read_text())[:3], ["0", "0", "0"])
+            self.assertIn("P1", profile.load_cache(cache_file)["prs"])
+
+
 if __name__ == "__main__":
     unittest.main()

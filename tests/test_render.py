@@ -220,6 +220,8 @@ class FakeAPI:
         self.full_calendar = {}   # the whole year's date -> count map
         self.served = []          # sorted dates returned per calendar call
         self.pr_pages = []        # one nodes list per pullRequests call
+        self.looked_up = {}       # pull requests answered by node id
+        self.gone_repos = set()   # names that no longer resolve
         self.issues = []
         self.fail = False
         self.org_pages = []       # one nodes list per organizations call
@@ -244,6 +246,9 @@ class FakeAPI:
         return {"user": {"pullRequests": {
             "pageInfo": {"hasNextPage": False, "endCursor": None},
             "nodes": nodes}}}
+
+    def _pull_request_nodes(self, variables):
+        return {"nodes": [self.looked_up.get(pid) for pid in variables["ids"]]}
 
     def _issues(self, _variables):
         return {"user": {"issues": {
@@ -309,7 +314,12 @@ class FakeAPI:
             raise RuntimeError("simulated fetch failure")
         variables = variables or {}
         self.calls.append((query, variables))
+        aliases = re.findall(r'(a\d+): repository\(owner:"([^"]+)",name:"([^"]+)"', query)
+        if aliases:
+            return {alias: None if f"{owner}/{name}" in self.gone_repos else {"isPrivate": False}
+                    for alias, owner, name in aliases}
         routes = (
+            ("nodes(ids:", self._pull_request_nodes),
             ("starredRepositories", self._starred),
             ("pullRequests", self._pull_requests),
             ("issues", self._issues),
@@ -761,43 +771,6 @@ class ProfilePagination(unittest.TestCase):
             self.assertNotIn("pageInfo", user[connection])
         self.assertIn("totalCount", user["repositories"])
         self.assertEqual(set(user["repositories"]), {"totalCount", "nodes"})
-
-
-class PullRequestCache(unittest.TestCase):
-    def big_numbers(self, svg):
-        # The six 36px figures on external.svg, in render order:
-        # PR opened/merged/repos, then issue opened/accepted/repos.
-        return re.findall(r'font-size="36"[^>]*>([^<]+)</text>', svg)
-
-    def test_open_to_merged_transition_counts_exactly_once(self):
-        with _ghw_temp.tempdir() as td:
-            cache_file = Path(td) / "cache.json"
-            out = Path(td) / "out"
-            api = FakeAPI()
-            api.full_calendar = recent_days(3)
-            pr = {"id": "P1", "merged": False, "repository": EXTERNAL_REPO}
-
-            api.pr_pages = [[pr]]
-            run_main(api, out, cache_file)
-            nums = self.big_numbers((out / "external.svg").read_text())
-            self.assertEqual(nums[:3], ["1", "0", "1"])
-
-            # Run 2 (warm): the merged PR no longer comes back from the OPEN/CLOSED
-            # query, so it must move to the cached half and count once.
-            api.calls.clear()
-            api.pr_pages = [[]]
-            run_main(api, out, cache_file)
-            nums = self.big_numbers((out / "external.svg").read_text())
-            self.assertEqual(nums[:3], ["1", "1", "1"])
-
-            pr_queries = [q for q, _ in api.calls if "pullRequests" in q]
-            self.assertEqual(len(pr_queries), 2)
-            self.assertIn("[OPEN, CLOSED]", pr_queries[0])
-            self.assertNotIn("MERGED", pr_queries[0])
-            # A warm run also makes one single-page MERGED sweep, so a PR opened and
-            # merged between renders is not lost.
-            self.assertIn("[MERGED]", pr_queries[1])
-            self.assertTrue(render.load_cache(cache_file)["prs"]["P1"]["merged"])
 
 
 class ForksReceived(unittest.TestCase):
