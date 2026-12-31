@@ -449,39 +449,6 @@ class FetchPullRequests(unittest.TestCase):
         self.assertEqual(self.merged_calls, 1,
                          "merged sweep must be a single page, not paginated")
 
-    def test_invalid_inferred_merge_triggers_full_resync(self):
-        cached = {
-            "PR_open": {
-                "id": "PR_open", "merged": False, "state": "OPEN",
-                "mergedAt": None, "closedAt": None,
-            }
-        }
-        authoritative = {
-            **cached["PR_open"], "merged": True, "state": "MERGED",
-            "mergedAt": "2026-08-18T19:27:50Z",
-            "closedAt": "2026-08-18T19:27:50Z",
-        }
-        calls = []
-
-        def gql_fn(_token, query, variables=None, **_kwargs):
-            calls.append(query)
-            if "states: [OPEN, CLOSED, MERGED]" in query:
-                nodes = [authoritative]
-            else:
-                nodes = []
-            return {"user": {"pullRequests": {
-                "pageInfo": {"hasNextPage": False, "endCursor": None},
-                "nodes": nodes,
-            }}}
-
-        _prs, by_id = common.fetch_pull_requests(
-            "t", "me", cached_prs=cached, gql_fn=gql_fn)
-
-        self.assertEqual(
-            sum("states: [OPEN, CLOSED, MERGED]" in q for q in calls), 1,
-            "invalid inferred merge must invoke the full-resync query")
-        self.assertEqual(by_id["PR_open"], authoritative)
-
     def test_persisted_incomplete_merge_resyncs_after_recent_sweep(self):
         cached = {
             "PR_open": {
@@ -614,6 +581,14 @@ class FetchPullRequests(unittest.TestCase):
                     [kw.get("allow_errors_in") for kw in self.gql_kwargs],
                     [("user", "pullRequests", "nodes")] * 2 + [("nodes",)],
                     "every fetch call must tolerate node-confined errors")
+
+    def test_a_closed_pr_whose_repository_is_gone_is_not_recorded_as_merged(self):
+        # GitHub drops the PRs of a deleted or now private repository from every list and looks them up as null.
+        closed = {"id": "PR_closed", "merged": False, "state": "CLOSED", "mergedAt": None,
+                  "closedAt": "2026-12-20T00:00:00Z", **repo("stranger", "deleted")}
+        _prs, by_id = common.fetch_pull_requests(
+            "t", "me", cached_prs={"PR_closed": closed}, gql_fn=self.fake_gql(live_nodes=[], merged_nodes=[]))
+        self.assertEqual(by_id, {"PR_closed": closed})
 
     def test_a_merge_is_recorded_while_another_node_stays_unresolved(self):
         def pr(number, state):

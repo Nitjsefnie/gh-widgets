@@ -194,7 +194,7 @@ class UnitSharing(unittest.TestCase):
 
     def test_timestamp_repair_is_shared_without_another_acquisition(self):
         cached = test_render.complete_cache()
-        cached["prs"] = {"repair": item("repair", merged=False)}
+        cached["prs"] = {"repair": {**item("repair", merged=False), "merged": True}}
         profile.save_cache(self.profile_cache, cached)
         self.api.archived = [item("repair")]
         for module in (profile, impact, resp):

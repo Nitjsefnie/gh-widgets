@@ -616,8 +616,8 @@ def fetch_pull_requests(token, login, cached_prs=None, max_pages: Optional[int] 
     """Return (prs, prs_by_id), the union list and the keyed mapping to persist.
 
     MERGED is the only one-way state, so a warm cache queries [OPEN, CLOSED] and unions the cached
-    set by PR id; a live PR now absent is recorded as merged. A cold cache or --resync queries all
-    three states. A null node is dropped, and with any unresolved the absent PRs are looked up by id.
+    set by PR id; an unmerged one now absent is looked up by id, and one GitHub no longer resolves
+    keeps its cached state. A cold cache or --resync queries all three states. A null node is dropped.
 
     A PR opened and merged between two renders never shows in [OPEN, CLOSED], so a warm run also
     fetches one page of recent MERGED PRs; paging further would walk the whole merged history each
@@ -632,7 +632,7 @@ def fetch_pull_requests(token, login, cached_prs=None, max_pages: Optional[int] 
     live = []
     cursor = None
     seen_cursors = {None}
-    pages, unresolved = 0, False
+    pages = 0
     while True:
         if max_pages is not None and pages >= max_pages:
             raise PaginationLimitError(
@@ -641,7 +641,6 @@ def fetch_pull_requests(token, login, cached_prs=None, max_pages: Optional[int] 
         page = g(token, q, {"login": login, "cursor": cursor},
                  allow_errors_in=("user", "pullRequests", "nodes"))["user"]["pullRequests"]
         pages += 1
-        unresolved = unresolved or None in page["nodes"]
         live.extend(node for node in page["nodes"] if node is not None)
         if not page["pageInfo"]["hasNextPage"]:
             break
@@ -671,21 +670,12 @@ def fetch_pull_requests(token, login, cached_prs=None, max_pages: Optional[int] 
     if cached_prs is not None:
         sweep = g(token, PR_QUERY % "[MERGED]", {"login": login, "cursor": None},
                   allow_errors_in=("user", "pullRequests", "nodes"))["user"]["pullRequests"]
-        unresolved = unresolved or None in sweep["nodes"]
         known.update({node["id"]: node
                       for node in sweep["nodes"] if node is not None})
         absent = [pid for pid, node in known.items() if not node["merged"] and pid not in live_ids]
-        if unresolved:
-            known.update({node["id"]: node for node in fetch_pull_request_nodes(g, token, absent)})
-        else:
-            for pid in absent:
-                node = known[pid]
-                known[pid] = {**node, "merged": True}
-                if (any(key in node for key in ("mergedAt", "closedAt", "updatedAt"))
-                        and not (node.get("mergedAt") or node.get("closedAt"))):
-                    repair_ids.add(pid)
+        known.update({node["id"]: node for node in fetch_pull_request_nodes(g, token, absent)})
         if repair_ids:
-            # An incomplete cached or inferred merge is replaced by the cold-cache query before persisting.
+            # An incomplete cached merge is replaced by the cold-cache query before persisting.
             return fetch_pull_requests(token, login, None, max_pages, gql_fn=g)
     return list(known.values()), known
 # pylint: enable=too-many-locals,too-many-branches
