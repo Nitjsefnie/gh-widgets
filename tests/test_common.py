@@ -423,6 +423,8 @@ class FetchPullRequests(unittest.TestCase):
 
         def _gql(token, query, variables=None, **kw):
             self.gql_kwargs.append(kw)
+            if "nodes(ids:" in query:
+                return {"nodes": [None for _ in (variables or {})["ids"]]}
             if "[MERGED]" in query:
                 self.merged_calls += 1
                 nodes = merged_nodes
@@ -589,8 +591,8 @@ class FetchPullRequests(unittest.TestCase):
         self.assertIn("same", str(raised.exception))
 
     def test_unresolved_node_warm_run_keeps_cached_state(self):
-        # The cached PR is absent from the live set only because GitHub
-        # answered null for its node, so absence is not evidence of a merge.
+        # GitHub answers null for the cached PR in a list and in the lookup by id,
+        # so its absence is not evidence of a merge.
         cached = {
             "PR_unreadable": {
                 "id": "PR_unreadable", "merged": False,
@@ -599,20 +601,39 @@ class FetchPullRequests(unittest.TestCase):
                 **repo("stranger", "flare"),
             }
         }
-        resolved = {"id": "PR_resolved", "merged": False,
-                    **repo("stranger", "other")}
-        g = self.fake_gql(live_nodes=[resolved, None], merged_nodes=[])
-        prs, by_id = common.fetch_pull_requests("t", "me", cached_prs=cached,
-                                                gql_fn=g)
-        self.assertIn("PR_resolved", by_id)
-        self.assertEqual(by_id["PR_unreadable"], cached["PR_unreadable"],
-                         "an unresolved node must change no cached PR")
-        self.assertFalse(by_id["PR_unreadable"]["merged"])
-        self.assertEqual(len(prs), 2)
-        self.assertEqual(
-            [kw.get("allow_errors_in") for kw in self.gql_kwargs],
-            [("user", "pullRequests", "nodes")] * 2,
-            "both fetch calls must tolerate node-confined errors")
+        live = {"id": "PR_live", "merged": False, **repo("stranger", "live")}
+        swept = {"id": "PR_merged", "merged": True, **repo("stranger", "swept")}
+        for live_nodes, merged_nodes in (([live, None], [swept]), ([live], [swept, None])):
+            with self.subTest(live=live_nodes, merged=merged_nodes):
+                g = self.fake_gql(live_nodes, merged_nodes)
+                prs, by_id = common.fetch_pull_requests("t", "me", cached_prs=cached, gql_fn=g)
+                self.assertEqual(by_id, {**cached, "PR_live": live, "PR_merged": swept},
+                                 "an unresolved node must change no cached PR")
+                self.assertEqual(len(prs), 3)
+                self.assertEqual(
+                    [kw.get("allow_errors_in") for kw in self.gql_kwargs],
+                    [("user", "pullRequests", "nodes")] * 2 + [("nodes",)],
+                    "every fetch call must tolerate node-confined errors")
+
+    def test_a_merge_is_recorded_while_another_node_stays_unresolved(self):
+        def pr(number, state):
+            merged = "2026-12-20T00:00:00Z" if state == "MERGED" else None
+            return {"id": f"PR_{number}", "merged": state == "MERGED", "state": state,
+                    "mergedAt": merged, "closedAt": merged, **repo("stranger", "slow-review")}
+        lookups = []
+
+        def gql_fn(_token, query, variables=None, **_kwargs):
+            if "nodes(ids:" in query:
+                lookups.append((variables or {})["ids"])
+                return {"nodes": [pr(pid[3:], "MERGED") for pid in lookups[-1]]}
+            return {"user": {"pullRequests": {
+                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                "nodes": [] if "[MERGED]" in query else [pr(0, "OPEN"), None]}}}
+
+        cached = {f"PR_{n}": pr(n, "OPEN") for n in range(102)}
+        _prs, by_id = common.fetch_pull_requests("t", "me", cached_prs=cached, gql_fn=gql_fn)
+        self.assertEqual(by_id, {"PR_0": pr(0, "OPEN"), **{f"PR_{n}": pr(n, "MERGED") for n in range(1, 102)}})
+        self.assertEqual([len(ids) for ids in lookups], [100, 1], "GitHub refuses more than 100 ids per lookup")
 
     def test_unresolved_node_cold_run_returns_resolved_nodes(self):
         g = self.fake_gql(
@@ -644,31 +665,6 @@ class FetchPullRequests(unittest.TestCase):
         self.assertEqual(set(by_id), {"PR_resolved"})
         self.assertEqual(self.merged_calls, 1,
                          "the warm half sweeps once; the cold repair does not")
-
-    def test_unresolved_sweep_node_keeps_cached_state(self):
-        # Nothing this run confirms the cached PR, so the unreadable sweep
-        # node must not let the absence inference run.
-        cached = {
-            "PR_unreadable": {
-                "id": "PR_unreadable", "merged": False,
-                "closedAt": "2026-10-23T23:04:35Z",
-                "updatedAt": "2026-10-23T23:04:35Z",
-                **repo("stranger", "flare"),
-            }
-        }
-        live_node = {"id": "PR_live", "merged": False,
-                     **repo("stranger", "live")}
-        sweep_node = {"id": "PR_merged", "merged": True,
-                      **repo("stranger", "swept")}
-        g = self.fake_gql(live_nodes=[live_node],
-                          merged_nodes=[sweep_node, None])
-        prs, by_id = common.fetch_pull_requests("t", "me", cached_prs=cached,
-                                                gql_fn=g)
-        self.assertIn("PR_merged", by_id)
-        self.assertEqual(by_id["PR_unreadable"], cached["PR_unreadable"],
-                         "a sweep-side unresolved node must change no cached PR")
-        self.assertFalse(by_id["PR_unreadable"]["merged"])
-        self.assertEqual(len(prs), 3)
 
 
 class GqlPartialResponse(unittest.TestCase):

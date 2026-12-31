@@ -552,6 +552,11 @@ def is_external(node, insiders):
 # The timestamps serve render-responsiveness.py and live here so a PR node means the same thing
 # whichever renderer wrote it to the shared cache. They are immutable once merged; closedAt is
 # selected because a node cached while open and later inferred merged has no mergedAt.
+PR_FIELDS = """
+        id number url merged state updatedAt createdAt mergedAt closedAt
+        repository { id nameWithOwner url isPrivate owner { login } }
+"""
+
 PR_QUERY = """
 query($login: String!, $cursor: String) {
   user(login: $login) {
@@ -559,28 +564,13 @@ query($login: String!, $cursor: String) {
                  states: %s,
                  orderBy: {field: CREATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
-      nodes {
-        id
-        number
-        url
-        merged
-        state
-        updatedAt
-        createdAt
-        mergedAt
-        closedAt
-        repository {
-          id
-          nameWithOwner
-          url
-          isPrivate
-          owner { login }
-        }
-      }
+      nodes {""" + PR_FIELDS + """      }
     }
   }
 }
 """
+
+PR_NODES_QUERY = "query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest {" + PR_FIELDS + "} } }"
 
 ISSUE_QUERY = """
 query($login: String!, $cursor: String) {
@@ -612,6 +602,14 @@ query($login: String!, $cursor: String) {
 """
 
 
+def fetch_pull_request_nodes(g, token, ids):
+    # GitHub caps nodes(ids:) at 100.
+    found = []
+    for start in range(0, len(ids), 100):
+        found += g(token, PR_NODES_QUERY, {"ids": ids[start:start + 100]}, allow_errors_in=("nodes",))["nodes"]
+    return [node for node in found if node]
+
+
 # One function so the live/cached/sweep state transitions stay atomic.
 # pylint: disable=too-many-locals,too-many-branches
 def fetch_pull_requests(token, login, cached_prs=None, max_pages: Optional[int] = 1000, gql_fn=None):
@@ -619,11 +617,11 @@ def fetch_pull_requests(token, login, cached_prs=None, max_pages: Optional[int] 
 
     MERGED is the only one-way state, so a warm cache queries [OPEN, CLOSED] and unions the cached
     set by PR id; a live PR now absent is recorded as merged. A cold cache or --resync queries all
-    three states. A null node is dropped, and any unresolved node skips the absence inference.
+    three states. A null node is dropped, and with any unresolved the absent PRs are looked up by id.
 
     A PR opened and merged between two renders never shows in [OPEN, CLOSED], so a warm run also
-    fetches one page of recent MERGED PRs. It is a single page on purpose: paging further would walk
-    the whole merged history each run. Known bound: PRs beyond that page since the last run are
+    fetches one page of recent MERGED PRs; paging further would walk the whole merged history each
+    run. Known bound: PRs beyond that page since the last run are
     missed until --resync.
 
     No server-side org filter exists, so callers filter with is_external. Reaching ``max_pages``
@@ -676,14 +674,16 @@ def fetch_pull_requests(token, login, cached_prs=None, max_pages: Optional[int] 
         unresolved = unresolved or None in sweep["nodes"]
         known.update({node["id"]: node
                       for node in sweep["nodes"] if node is not None})
-        if not unresolved:
-            for pid, node in known.items():
-                if not node["merged"] and pid not in live_ids:
-                    known[pid] = {**node, "merged": True}
-                    if (any(key in node for key in
-                            ("mergedAt", "closedAt", "updatedAt"))
-                            and not (node.get("mergedAt") or node.get("closedAt"))):
-                        repair_ids.add(pid)
+        absent = [pid for pid, node in known.items() if not node["merged"] and pid not in live_ids]
+        if unresolved:
+            known.update({node["id"]: node for node in fetch_pull_request_nodes(g, token, absent)})
+        else:
+            for pid in absent:
+                node = known[pid]
+                known[pid] = {**node, "merged": True}
+                if (any(key in node for key in ("mergedAt", "closedAt", "updatedAt"))
+                        and not (node.get("mergedAt") or node.get("closedAt"))):
+                    repair_ids.add(pid)
         if repair_ids:
             # An incomplete cached or inferred merge is replaced by the cold-cache query before persisting.
             return fetch_pull_requests(token, login, None, max_pages, gql_fn=g)
