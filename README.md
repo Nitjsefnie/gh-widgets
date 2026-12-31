@@ -83,9 +83,9 @@ The external-contribution and impact cards need to know which repos are
 *yours* and which lines are *yours*. Both are **derived from the token's own
 account** — `login`, `databaseId`, and the orgs it administers — so taking
 over an organisation needs no config change; an org where the account is only
-a member is not yours and counts on no card. Ownership of a line is decided by exact
-match against the account's GitHub noreply addresses, not by pattern-matching
-a name.
+a member is not yours, so work in its repos counts as external. Ownership of a
+line is decided by exact match against the account's GitHub noreply addresses,
+not by pattern-matching a name.
 
 The two identity overrides are **additive** — neither can remove something
 the API reported. `GH_WIDGETS_GH_EXTRA_ORGS` separately adds public organization repos to
@@ -480,13 +480,13 @@ contributed to both just count as "a repo". It has two parallel rows,
 Pull requests:
 
 - **opened** — PRs you authored in repos owned by neither you nor any org you
-  belong to.
+  administer.
 - **merged** — how many of those were merged. Merged is what the API actually
   records, so that's what it says.
 - **repos** — how many distinct external repos you reached.
 
-Issues (the same external predicate — repos owned by neither you nor your
-orgs, private repos excluded):
+Issues (the same external predicate — repos owned by neither you nor an org
+you administer, private repos excluded):
 
 - **opened** — issues you filed in those external repos.
 - **maintainer-accepted** — how many the maintainer closed as completed
@@ -500,9 +500,10 @@ Issues come from the GraphQL `user.issues` connection, which returns issues
 only, so pull requests are never double-counted. The footer pairs the two
 rows' success rates: PR merge rate and the maintainer-accepted rate.
 
-Your orgs are read from the API and excluded automatically, so it keeps working
-when you join or leave one. Private repos are left out — nobody looking at the
-SVG could verify them.
+The orgs you administer are read from the API and excluded automatically, so it
+keeps working when you take one over or hand it on; an org where you are only a
+member counts as external. Private repos, and repos that have since been deleted
+or made private, are left out — nobody looking at the SVG could verify them.
 
 It pages through your whole PR *and* issue history (100 per request), so a run
 costs a few extra API calls. A non-issue on an hourly timer; worth knowing if
@@ -512,20 +513,21 @@ you run it every minute.
 
 `responsiveness.svg` answers the other half of the external question: not just
 how much lands in other people's repos, but **how long it takes to land**. One
-row per repo, ranked by volume × speed — `n` merged PRs with diminishing
-returns, damped by the **trimmed-mean** hours from PR creation to merge.
+row per repo, ranked by volume × speed — `n` merged or still open PRs with
+diminishing returns, damped by the **trimmed-mean** hours from PR creation to
+merge, or to now for an open one.
 
 Trimmed mean, not plain mean, on purpose. A plain mean ranks a repo by its
 single worst outlier — one PR parked over a holiday — rather than by what a
 contributor should actually expect. The p10..p90 trim keeps the body of typical
-PRs while dropping the holiday-weekend tail. Repos with fewer than 4 merged PRs
+PRs while dropping the holiday-weekend tail. Repos with fewer than 4 such PRs
 fall back to the plain mean so the trim cannot collapse to a single value or an
 empty set.
 
-A repo needs `GH_WIDGETS_RESP_MIN_PRS` merged PRs (default 3) to be ranked: a summary over
-one or two samples is not an estimate of anything. The excluded tail is
-**stated on the card** — repo count and PR count — rather than quietly dropped,
-along with the number of rows the top-N cut hides.
+A repo needs `GH_WIDGETS_RESP_MIN_PRS` merged or open PRs (default 3) to be ranked: a
+summary over one or two samples is not an estimate of anything. The card does
+not mention what it leaves out: each run **prints to its log** the repo and PR
+counts below that floor, and how many of the ranked repos the card shows.
 
 It needs a token for standalone PR acquisition; in the units it reuses the
 profile renderer's same-run acquisition share. Both units invoke
@@ -550,8 +552,8 @@ fetch renders from the cache and says so, exactly like the other two.
 
 Merged PRs recorded in a cache without timestamps stay frozen there, so their
 timestamps only arrive on a `render-impact.py --resync` (the weekly timer does
-one). Until then the card counts what it can and says how many PRs it had to
-leave out — run the resync once after installing if you don't want to wait.
+one). Until then the card counts what it can and the run's log says how many PRs
+it had to leave out — run the resync once after installing if you don't want to wait.
 
 ## Caveats
 
