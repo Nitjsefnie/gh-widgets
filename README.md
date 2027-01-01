@@ -93,19 +93,20 @@ sudo systemctl daemon-reload
 (cd /usr/local/bin && sudo rm run-gh-widgets.sh render-gh-widgets.py \
   render-impact.py render-responsiveness.py render-stars.py render-popularity.py \
   impact_loc.py impact_clone.py impact_pins.py ghwidgets_common.py \
-  ghwidgets_cache.py ghwidgets_journal.py ghwidgets_share.py ghwidgets_data.py)
+  ghwidgets_cache.py ghwidgets_journal.py ghwidgets_cards.py ghwidgets_share.py \
+  ghwidgets_data.py)
 sudo rm -r /var/lib/gh-widgets    # the caches
 sudo rm /etc/gh-widget.token
 ```
 
 ### Why `install.sh` rather than `cp`
 
-`install.sh` stages a fourteen-file deployment set: `scripts/run-gh-widgets.sh`, the five
+`install.sh` stages a fifteen-file deployment set: `scripts/run-gh-widgets.sh`, the five
 renderer entry points, `src/render-impact.py`'s `src/impact_loc.py` sibling and its
 `src/impact_clone.py` and `src/impact_pins.py` dependencies, their shared
 `src/ghwidgets_common.py` runtime dependency and its `src/ghwidgets_cache.py`,
-`src/ghwidgets_journal.py` and `src/ghwidgets_share.py` siblings, and the separately
-installed `ghwidgets_data.py` public API for pinned consumers.
+`src/ghwidgets_journal.py`, `src/ghwidgets_cards.py` and `src/ghwidgets_share.py`
+siblings, and the separately installed `ghwidgets_data.py` public API for pinned consumers.
 The renderers assert `src/ghwidgets_common.py`'s `COMMON_VERSION` on startup;
 they do not import `ghwidgets_data.py`. The installer moves the complete set
 into place and starts every entry point to prove the renderer deployment is
