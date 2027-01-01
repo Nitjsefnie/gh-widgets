@@ -386,15 +386,19 @@ renderer caches the data that cannot change and refetches only what can.
   details. Do not use either cache as an interchange format for another
   process; use the versioned `ghwidgets_data` API instead.
 - Settled calendar days and `MERGED` pull requests are cached. Open and closed
-  PRs, issues, and the calendar from the last cached day on, at least the
-  trailing 7 days, are refetched every run — closed items can be reopened, so
-  they are never treated as final.
+  PRs, and the calendar from the last cached day on, at least the trailing
+  7 days, are refetched every run — closed items can be reopened, so they are
+  never treated as final.
+- Issues are cached too, and a run reads only those updated since the newest
+  cached one, with an hour of overlap. A deleted or transferred issue stays
+  counted until the next `--resync`.
 - A cold cache backfills the year in 12 monthly windows rather than one
   full-year request, so the first run cannot trip the node limit.
 - If a fetch fails and a cache exists, the widgets render from cache and the
   card shows the cache timestamp, so staleness is visible rather than silent.
 - `--resync` discards the cache and rebuilds it. Run it periodically (a weekly
-  timer is enough) so nothing depends indefinitely on `MERGED` being one-way.
+  timer is enough) so nothing depends indefinitely on `MERGED` being one-way or on
+  an issue that is gone.
 
 ## Themes
 
@@ -556,9 +560,9 @@ keeps working when you take one over or hand it on; an org where you are only a
 member counts as external. Private repos, and repos that have since been deleted
 or made private, are left out — nobody looking at the SVG could verify them.
 
-It pages through your whole PR *and* issue history (100 per request), so a run
-costs a few extra API calls. A non-issue on an hourly timer; worth knowing if
-you run it every minute.
+It pages through your open and closed PRs (100 per request), so a run costs a
+few extra API calls. A non-issue on an hourly timer; worth knowing if you run
+it every minute.
 
 ## The `responsiveness` widget
 

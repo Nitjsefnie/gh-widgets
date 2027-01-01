@@ -9,6 +9,7 @@ import sys
 import unittest
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import ghwidgets_share as share
@@ -402,6 +403,60 @@ class PullRequestCache(unittest.TestCase):
             test_render.run_main(api, out, cache_file)
             self.assertEqual(self.big_numbers((out / "external.svg").read_text())[:3], ["0", "0", "0"])
             self.assertIn("P1", profile.load_cache(cache_file)["prs"])
+
+
+class IssueCache(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(_ghw_temp.tempdir()))
+        self.cache_file = self.root / "cache.json"
+        self.api = test_render.FakeAPI()
+        self.api.full_calendar = test_render.recent_days(3)
+
+    def render(self, *issues):
+        self.api.calls.clear()
+        self.api.issues = list(issues)
+        test_render.run_main(self.api, self.root / "out", self.cache_file)
+        svg = (self.root / "out" / "external.svg").read_text()
+        return re.findall(r'font-size="36"[^>]*>([^<]+)</text>', svg)[3:]
+
+    def asked_since(self):
+        return [variables["since"] for query, variables in self.api.calls if "issues(" in query]
+
+    def issue(self, number, updated, reason=None, name="other/proj"):
+        return {"id": f"I{number}", "updatedAt": updated, "state": "CLOSED" if reason else "OPEN",
+                "stateReason": reason, "repository": {**test_render.EXTERNAL_REPO, "nameWithOwner": name}}
+
+    def test_a_warm_run_reads_only_the_issues_changed_since_the_cached_ones(self):
+        opened = self.issue(1, "2026-12-31T09:30:00Z")
+        self.assertEqual(self.render(opened, self.issue(2, "2026-12-30T09:30:00Z", name="other/gone")), ["2", "0", "2"])
+        self.assertEqual(self.asked_since(), [None])
+        completed = self.issue(1, "2026-12-31T10:00:00Z", "COMPLETED")
+        self.assertEqual(self.render(completed), ["2", "1", "2"])
+        self.assertEqual(self.asked_since(), ["2026-12-31T08:30:00+00:00"])
+        # A repository made private changes none of its issues, so only the public check sees it.
+        self.api.gone_repos = {"other/gone"}
+        self.assertEqual(self.render(), ["1", "1", "1"])
+        self.assertEqual({node["id"] for node in profile.load_cache(self.cache_file)["issues"]}, {"I1", "I2"})
+
+    def test_a_resync_reads_every_issue(self):
+        self.render(self.issue(1, "2026-12-31T09:30:00Z"))
+        self.api.calls.clear()
+        self.api.issues = []
+        with mock.patch.object(profile, "gql", self.api), mock.patch.dict(os.environ, {"GH_WIDGETS_SHARE_DIR": ""}):
+            _user, _prs, issues, _fallback = profile.load_inputs(
+                SimpleNamespace(user="me", resync=True), "t", self.cache_file)
+        self.assertEqual((issues, self.asked_since()), ([], [None]))
+
+    def test_a_standalone_impact_run_passes_its_cached_issues_unless_resyncing(self):
+        cache = {"issues": [self.issue(1, "2026-12-31T09:30:00Z")]}
+        for resync, expected in ((False, cache["issues"]), (True, None)):
+            with self.subTest(resync=resync), \
+                    mock.patch.dict(os.environ, {"GH_WIDGETS_SHARE_DIR": ""}), \
+                    mock.patch.object(impact.common, "fetch_identity", return_value=mock.Mock(login="me", insiders=frozenset())), \
+                    mock.patch.object(impact, "fetch_pull_requests", return_value=([], {})), \
+                    mock.patch.object(impact, "fetch_issues", return_value=[]) as fetch:
+                impact.fetch_all("t", "me", cache, resync)
+            self.assertEqual(fetch.call_args.args[2], expected)
 
 
 if __name__ == "__main__":

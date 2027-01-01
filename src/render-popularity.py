@@ -30,7 +30,7 @@ def _load_common():
 common = _load_common()
 # Alias kept so tests can patch the clock.
 time = common.time
-REQUIRED_COMMON = 21
+REQUIRED_COMMON = 22
 common.check_version(REQUIRED_COMMON)
 THEMES = common.THEMES
 API = 'https://api.github.com'

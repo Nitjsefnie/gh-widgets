@@ -23,7 +23,7 @@ def _load_common():
 
 
 common = _load_common()
-REQUIRED_COMMON = 21
+REQUIRED_COMMON = 22
 common.check_version(REQUIRED_COMMON)
 THEMES = common.THEMES
 gql = common.gql
