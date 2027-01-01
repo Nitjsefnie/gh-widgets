@@ -38,7 +38,8 @@
         6.94,
         3.29,
         2.4,
-        6.42
+        6.42,
+        2.01
       ],
       "tests/test_common.py": [
         0.38
@@ -52,7 +53,8 @@
         2.56,
         6.67,
         3.06,
-        7.42
+        7.42,
+        2.22
       ],
       "tests/test_counter_timeout.py": [
         6.52
@@ -65,7 +67,8 @@
         25.43,
         13.37,
         32.53,
-        33.83
+        33.83,
+        16.09
       ],
       "tests/test_extra_orgs.py": [
         0.03
@@ -78,7 +81,8 @@
         4.64,
         2.09,
         2.07,
-        4.64
+        4.64,
+        1.69
       ],
       "tests/test_impact_bots.py": [
         0.05
@@ -89,7 +93,8 @@
       "tests/test_impact_kept.py": [
         8.2,
         10.76,
-        14.81
+        14.81,
+        7.51
       ],
       "tests/test_impact_loc.py": [
         5.08,
@@ -99,13 +104,15 @@
       "tests/test_impact_loc_coverage.py": [
         10.07,
         7.48,
-        13.84
+        13.84,
+        7.43
       ],
       "tests/test_impact_quoted_paths.py": [
         0.0
       ],
       "tests/test_impact_retry.py": [
-        0.01
+        0.01,
+        1.08
       ],
       "tests/test_impact_unresolved.py": [
         0.04
@@ -129,11 +136,13 @@
       "tests/test_popularity.py": [
         0.98,
         2.05,
-        3.08
+        3.08,
+        1.01
       ],
       "tests/test_population_digest.py": [
         1.81,
-        3.81
+        3.81,
+        1.55
       ],
       "tests/test_ratchet_concurrency.py": [
         0.02
@@ -142,7 +151,8 @@
         14.89,
         26.35,
         9.27,
-        21.95
+        21.95,
+        9.71
       ],
       "tests/test_ratchet_staging.py": [
         1.68,
@@ -172,7 +182,8 @@
       "tests/test_secrecy_check.py": [
         2.31,
         3.73,
-        1.3
+        1.3,
+        1.14
       ],
       "tests/test_share.py": [
         0.18
@@ -182,14 +193,16 @@
         22.6,
         10.88,
         10.71,
-        20.39
+        20.39,
+        8.82
       ],
       "tests/test_speed_seeding.py": [
         3.74,
         2.66,
         4.89,
         2.15,
-        4.65
+        4.65,
+        1.92
       ],
       "tests/test_speed_text.py": [
         0.05
@@ -199,7 +212,8 @@
         61.09,
         27.18,
         54.48,
-        33.37
+        33.37,
+        24.15
       ],
       "tests/test_stars.py": [
         0.34
@@ -257,7 +271,8 @@
         8.43,
         3.54,
         5.85,
-        2.18
+        2.18,
+        2.19
       ],
       "tests/test_common.py": [
         0.3
@@ -271,7 +286,8 @@
         9.53,
         4.01,
         6.15,
-        2.73
+        2.73,
+        2.58
       ],
       "tests/test_counter_timeout.py": [
         6.56
@@ -545,7 +561,8 @@
         0.01
       ],
       "tests/test_popularity.py": [
-        0.47
+        0.47,
+        1.83
       ],
       "tests/test_population_digest.py": [
         1.81,
@@ -595,7 +612,8 @@
         13.29,
         6.93,
         6.1,
-        8.69
+        8.69,
+        10.62
       ],
       "tests/test_speed_seeding.py": [
         2.21,
@@ -662,7 +680,8 @@
       "tests/test_ci_workflows.py": [
         1.99,
         3.7,
-        3.9
+        3.9,
+        2.09
       ],
       "tests/test_common.py": [
         0.17
@@ -674,7 +693,8 @@
         2.77,
         4.19,
         4.49,
-        2.97
+        2.97,
+        2.42
       ],
       "tests/test_counter_timeout.py": [
         6.26
@@ -687,7 +707,8 @@
         12.09,
         6.77,
         11.56,
-        12.88
+        12.88,
+        7.02
       ],
       "tests/test_extra_orgs.py": [
         0.03
@@ -712,7 +733,8 @@
         4.9,
         5.44,
         3.34,
-        5.14
+        5.14,
+        3.15
       ],
       "tests/test_impact_loc.py": [
         3.39
@@ -735,7 +757,8 @@
         5.87,
         6.24,
         4.17,
-        6.42
+        6.42,
+        4.32
       ],
       "tests/test_install_python.py": [
         0.0
@@ -792,7 +815,8 @@
         10.4,
         5.92,
         10.52,
-        10.85
+        10.85,
+        6.82
       ],
       "tests/test_speed_seeding.py": [
         2.03,
@@ -864,7 +888,8 @@
         2.63,
         2.48,
         4.74,
-        2.85
+        2.85,
+        4.99
       ],
       "tests/test_common.py": [
         0.74
@@ -878,7 +903,8 @@
         4.23,
         2.11,
         3.94,
-        2.03
+        2.03,
+        4.07
       ],
       "tests/test_counter_timeout.py": [
         0.0
@@ -895,7 +921,8 @@
         94.89,
         51.3,
         48.68,
-        103.38
+        103.38,
+        127.3
       ],
       "tests/test_extra_orgs.py": [
         0.11,
@@ -920,7 +947,8 @@
         33.93,
         46.64,
         26.96,
-        48.85
+        48.85,
+        69.08
       ],
       "tests/test_impact_loc.py": [
         9.38,
@@ -997,11 +1025,13 @@
       ],
       "tests/test_render.py": [
         1.01,
-        2.08
+        2.08,
+        10.85
       ],
       "tests/test_responsiveness.py": [
         0.55,
-        2.24
+        2.24,
+        3.4
       ],
       "tests/test_rest_cache.py": [
         0.3,
@@ -1012,7 +1042,8 @@
         5.1,
         0.75,
         7.28,
-        1.43
+        1.43,
+        3.85
       ],
       "tests/test_score_growers.py": [
         0.98
@@ -1023,15 +1054,18 @@
       "tests/test_share.py": [
         1.05,
         3.16,
-        0.73
+        0.73,
+        2.21
       ],
       "tests/test_speed_ratchet.py": [
         4.89,
         3.21,
-        2.58
+        2.58,
+        7.89
       ],
       "tests/test_speed_seeding.py": [
-        0.2
+        0.2,
+        2.8
       ],
       "tests/test_speed_text.py": [
         0.03
@@ -1042,7 +1076,8 @@
         18.56,
         20.54,
         16.64,
-        26.26
+        26.26,
+        46.94
       ],
       "tests/test_stars.py": [
         0.86
@@ -1099,7 +1134,8 @@
         2.14,
         4.34,
         2.29,
-        4.52
+        4.52,
+        2.19
       ],
       "tests/test_common.py": [
         0.57
@@ -1114,7 +1150,8 @@
         1.87,
         3.75,
         1.9,
-        3.72
+        3.72,
+        1.85
       ],
       "tests/test_counter_timeout.py": [
         0.0
@@ -1129,7 +1166,8 @@
         96.83,
         41.7,
         45.42,
-        170.75
+        170.75,
+        87.84
       ],
       "tests/test_extra_orgs.py": [
         0.1
@@ -1157,7 +1195,8 @@
         43.81,
         50.55,
         30.27,
-        51.86
+        51.86,
+        31.81
       ],
       "tests/test_impact_loc.py": [
         10.87,
@@ -1168,13 +1207,15 @@
         3.07,
         3.7,
         44.2,
-        4.45
+        4.45,
+        3.16
       ],
       "tests/test_impact_loc_coverage.py": [
         11.4,
         7.75,
         12.8,
-        6.44
+        6.44,
+        6.33
       ],
       "tests/test_impact_quoted_paths.py": [
         0.01
