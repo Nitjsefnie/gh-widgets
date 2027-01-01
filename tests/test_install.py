@@ -11,6 +11,7 @@ from tests import _ghw_temp
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL = ROOT / "install.sh"
+FAME_SCOPE = r"only for GH_WIDGETS_BLAME_METHOD=fame or both.*targeted"
 RENDERER_SOURCES = {
     "scripts/run-gh-widgets.sh": "run-gh-widgets.sh",
     "src/render.py": "render-gh-widgets.py",
@@ -98,47 +99,43 @@ def source_renderer_bytes(source_dir):
 )
 class TestRendererInstall(unittest.TestCase):
     def setUp(self):
-        # pylint: disable=consider-using-with
-        self.temp_dir = _ghw_temp.tempdir(
-            prefix="ghwidgets-install-")
-        self.addCleanup(self.temp_dir.cleanup)
-        self.root = Path(self.temp_dir.name)
+        self.root = Path(self.enterContext(_ghw_temp.tempdir(prefix="ghwidgets-install-")))
         self.destination = self.root / "bin"
         self.destination.mkdir()
 
+    def install(self, fame_help=None):
+        # Keep the host's git-fame out of the probe, even when it sits beside python3.
+        (self.root / "python3").symlink_to(sys.executable)
+        for tool in ("dirname", "cp", "chmod", "mv", "rm", "grep"):
+            (self.root / tool).symlink_to(shutil.which(tool) or self.fail(f"missing {tool}"))
+        if fame_help is not None:
+            fame = self.root / "git-fame"
+            fame.write_text(f"#!/bin/sh\necho '{fame_help}'\n", encoding="utf-8")
+            fame.chmod(0o755)
+        proc = run_install(INSTALL, self.destination, env={**os.environ, "PATH": str(self.root)})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(read_files(self.destination, RENDERER_SOURCES.values()), source_renderer_bytes(ROOT))
+        self.assertEqual(sorted(path.name for path in self.destination.iterdir()), sorted(RENDERER_SOURCES.values()))
+        self.assertIn("verified: all renderers start and all shipped modules import", proc.stdout)
+        assert_no_transaction_files(self, self.destination)
+        return proc.stderr
+
     def test_happy_path_replaces_old_set_with_all_source_bytes(self):
         old_renderer_set(self.destination)
+        self.assertNotIn("WARNING", self.install("usage: git-fame [--jobs N]"))
 
-        proc = run_install(INSTALL, self.destination)
+    def test_install_without_git_fame_preserves_default_targeted_blame(self):
+        warning = self.install()
+        self.assertNotIn("cannot blame", warning)
+        self.assertIn("git-fame is not installed", warning)
+        self.assertRegex(warning, FAME_SCOPE)
 
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(
-            read_files(self.destination, RENDERER_SOURCES.values()),
-            source_renderer_bytes(ROOT),
-        )
-        self.assertEqual(
-            sorted(path.name for path in self.destination.iterdir()),
-            sorted(RENDERER_SOURCES.values()),
-        )
-        self.assertIn(
-            "verified: all renderers start and all shipped modules import",
-            proc.stdout,
-        )
-        assert_no_transaction_files(self, self.destination)
-
-    def test_happy_path_installs_source_bytes_into_empty_destination(self):
-        proc = run_install(INSTALL, self.destination)
-
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(
-            read_files(self.destination, RENDERER_SOURCES.values()),
-            source_renderer_bytes(ROOT),
-        )
-        self.assertIn(
-            "verified: all renderers start and all shipped modules import",
-            proc.stdout,
-        )
-        assert_no_transaction_files(self, self.destination)
+    def test_git_fame_without_jobs_only_slows_the_methods_that_use_it(self):
+        warning = self.install("usage: git-fame [--format F]")
+        self.assertIn("no --jobs", warning)
+        self.assertIn("serial", warning)
+        self.assertRegex(warning, FAME_SCOPE)
+        self.assertIn("CLAUDE.md", warning)
 
     def test_failed_renderer_verification_restores_old_eleven_file_set(self):
         source_dir = self.root / "src"

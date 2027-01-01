@@ -211,18 +211,17 @@ if [ "$WITH_UNITS" -eq 0 ]; then
     finish_install
 fi
 
-# render-impact.py's blame pass needs the parallel-blame git-fame build; stock
-# git-fame blames one file per subprocess serially. Degraded, not broken — so
-# warn rather than fail.
+# Probe the optional git-fame build here and on each unit's interpreter.
+fame_scope="git-fame is needed only for GH_WIDGETS_BLAME_METHOD=fame or both. The default (targeted) uses Git alone."
 if command -v git-fame >/dev/null 2>&1; then
     # git-fame, NOT `git fame`: `git <cmd> --help` is rewritten by git into
     # `man git-<cmd>`, which reports no manual entry and hides the option.
     if ! git-fame --help 2>/dev/null | grep -q -- '--jobs'; then
-        echo "install.sh: WARNING - installed git-fame has no --jobs; render-impact" >&2
-        echo "                     will be several times slower. See CLAUDE.md for the pin." >&2
+        echo "install.sh: WARNING - installed git-fame has no --jobs. Its blame pass runs serially." >&2
+        echo "                     $fame_scope See CLAUDE.md for the pin." >&2
     fi
 else
-    echo "install.sh: WARNING - git-fame is not installed; render-impact cannot blame" >&2
+    echo "install.sh: WARNING - git-fame is not installed. $fame_scope" >&2
 fi
 
 [ "$WITH_UNITS" -eq 1 ] || exit 0
@@ -340,8 +339,8 @@ for u in gh-widgets.service gh-widgets-resync.service; do
     scripts=$("$py" -c 'import sysconfig; print(sysconfig.get_path("scripts"))')
     if ! "$py" -c 'import gitfame' >/dev/null 2>&1 ||
             ! "$scripts/git-fame" --help 2>/dev/null | grep -q -- '--jobs'; then
-        echo "install.sh: WARNING - $py has no git-fame with --jobs; install the" >&2
-        echo "                     CLAUDE.md pin with: $py -m pip install --force-reinstall <pin>" >&2
+        echo "install.sh: WARNING - $py has no git-fame with --jobs. $fame_scope" >&2
+        echo "                     For parallel blame, install the CLAUDE.md pin with $py -m pip install --force-reinstall <pin>" >&2
     fi
     echo "verified: $u starts every renderer on Python $version ($py)"
 done

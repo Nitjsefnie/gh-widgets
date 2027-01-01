@@ -61,7 +61,10 @@ class TestUnitInterpreterGitFame(unittest.TestCase):
 
     def test_a_git_fame_without_jobs_names_the_install_command(self):
         proc, python = self.install("usage: git-fame [--format F]")
-        self.assertIn(f"WARNING - {python} has no git-fame with --jobs", proc.stderr)
+        warnings = [line for line in proc.stderr.splitlines() if f"WARNING - {python} has no git-fame with --jobs" in line]
+        self.assertEqual(len(warnings), 2, proc.stderr)
+        for warning in warnings:
+            self.assertRegex(warning, test_install.FAME_SCOPE)
         self.assertIn(f"{python} -m pip install --force-reinstall", proc.stderr)
 
     def test_a_module_that_fails_to_import_on_the_unit_interpreter_rolls_back(self):
