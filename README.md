@@ -35,11 +35,18 @@ Render the SVGs yourself instead:
 
 ## Install
 
+You need git and Python: CI tests 3.14 and 3.15, and the installed renderers
+also start on Debian 13's Python 3.13.
+
 ```sh
+git clone https://github.com/Nitjsefnie/gh-widgets.git
+cd gh-widgets
 sudo ./install.sh              # -> /usr/local/bin, or pass a directory
 
-# token: a classic PAT with public_repo is enough; read:user is NOT required
-# (nothing here reads your email). Save it to a file with mode 600.
+# token: a classic PAT with public_repo and read:org; read:user is NOT required.
+# popularity.svg needs read:org to list the organizations you administer, and
+# push access to every repository it ranks, for the traffic figures.
+# Save it to a file with mode 600.
 echo "ghp_xxx..." | sudo tee /etc/gh-widget.token
 sudo chmod 600 /etc/gh-widget.token
 
@@ -51,12 +58,45 @@ sudoedit /etc/systemd/system/gh-widgets.service   # set GH_WIDGETS_GH_USER, GH_W
 sudo systemctl daemon-reload
 sudo systemctl enable --now gh-widgets.timer
 
-# verify
+# verify: the seven SVGs of the Embedding section
 sudo systemctl start gh-widgets.service
 ls -la /var/www/example.com/widgets/
 ```
 
+The first run takes longest, because `render-impact.py` clones the external
+repositories you contributed to. Without a network `render.py` prints nothing
+for about 90 seconds, while it retries, and then one error line.
+
 Then add the nginx snippet from `examples/nginx.conf` (CORS + cache-control).
+Star-history cards need a repository list and a service line of their own; see
+[Repository star history](#repository-star-history-srcrender-starspy).
+
+The units in `units/`, which `install.sh --units` installs, are this
+repository's own deployment, with its account, paths and interpreter. Use the
+ones in `examples/`.
+
+### Update and remove
+
+To update, pull and install again; the units and the token stay as they are:
+
+```sh
+git pull --ff-only
+sudo ./install.sh
+```
+
+To remove everything the steps above created, except the rendered SVGs:
+
+```sh
+sudo systemctl disable --now gh-widgets.timer
+sudo rm /etc/systemd/system/gh-widgets.service /etc/systemd/system/gh-widgets.timer
+sudo systemctl daemon-reload
+(cd /usr/local/bin && sudo rm run-gh-widgets.sh render-gh-widgets.py \
+  render-impact.py render-responsiveness.py render-stars.py render-popularity.py \
+  impact_loc.py impact_clone.py impact_pins.py ghwidgets_common.py \
+  ghwidgets_cache.py ghwidgets_journal.py ghwidgets_share.py ghwidgets_data.py)
+sudo rm -r /var/lib/gh-widgets    # the caches
+sudo rm /etc/gh-widget.token
+```
 
 ### Why `install.sh` rather than `cp`
 
@@ -212,6 +252,17 @@ ranking.
 ```sh
 GH_WIDGETS_GH_USER=octocat GH_TOKEN=ghp_xxx GH_WIDGETS_OUT_DIR=./widgets ./src/render.py
 GH_WIDGETS_GH_USER=octocat GH_WIDGETS_GH_TOKEN_FILE=/etc/gh-widget.token GH_WIDGETS_OUT_DIR=/var/www/example/widgets GH_WIDGETS_THEME=catppuccin ./src/render.py
+```
+
+To see cards without a token, render the offline fixture that the benchmark
+uses. It writes six of them (all but `popularity.svg`) for an invented account
+under `/tmp/ghw-demo/work/outputs/head-1/`:
+
+```sh
+mkdir /tmp/ghw-demo
+python3 scripts/bench/fixture_setup.py --root /tmp/ghw-demo/fixture
+GH_WIDGETS_GH_BENCH_FIXTURE_ROOT=/tmp/ghw-demo/fixture python3 scripts/bench/e2e_bench.py \
+  --side head --repo-root . --round 1 --work-root /tmp/ghw-demo/work --junit-file /tmp/ghw-demo/junit.xml
 ```
 
 ## Public snapshots
@@ -567,11 +618,14 @@ it had to leave out — run the resync once after installing if you don't want t
 ## Tests
 
 ```sh
-python3 -m unittest discover -v
+python3 -m venv .venv
+.venv/bin/pip install -r requirements/test.txt
+PATH="$PWD/.venv/bin:$PATH" python3 -m unittest discover -v
 ```
 
 Stdlib `unittest`, no network — the streak and external-contribution maths run
-against hand-built calendars. Nothing to install.
+against hand-built calendars. The workflow tests need PyYAML, which
+`requirements/test.txt` pins, and `jq` from your system's packages.
 
 ## Auditing the blame method
 

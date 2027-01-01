@@ -52,8 +52,9 @@ token (classic)**, belonging to the account whose profile the cards render.
 The renderers read it from `--token` / `GH_TOKEN`, or from a file named by
 `--token-file` / `GH_WIDGETS_GH_TOKEN_FILE`.
 
-Documented scope: **`public_repo`**. `read:user` is *not* required — nothing
-here reads the account's email address.
+Documented scopes: **`public_repo`** and **`read:org`**, with which
+`render-popularity.py` lists the organizations the account administers.
+`read:user` is *not* required.
 
 `public_repo` is the documented, conventional choice rather than the strict
 minimum: nothing the renderers request is private data, so the queries do not
