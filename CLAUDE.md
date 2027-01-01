@@ -423,7 +423,7 @@ every run and has no `--resync` flag. Both units configure Overflow.
 > (2026-08-19, operator-instructed). That was a one-off lift of a standing
 > block on `casperdcl/git-fame` — no PR, no issue, nothing further there
 > without another explicit instruction. See
-> `/root/oss-contrib/repo-references/casperdcl-git-fame.md`.
+> the maintainer's own notes on git-fame, kept outside this repository.
 >
 > [#130](https://github.com/casperdcl/git-fame/issues/130) is a pre-existing,
 > unrelated bug found during the work. It is NOT caused by the parallelism:

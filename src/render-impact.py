@@ -64,7 +64,7 @@ def count_bot_prs():
     return value == "1"
 
 
-# Validating entry point: the out-of-repo /root/oss-contrib/scripts/impact-picks.py depends on this check; removing it or switching to common.load_cache changes that consumer's behavior.
+# Validating entry point: an out-of-repo script depends on this check; removing it or switching to common.load_cache changes that consumer's behavior.
 def load_cache(path):
     cache = common.load_cache(path, CACHE_VERSION)
     common.validate_cache_shape(cache)
