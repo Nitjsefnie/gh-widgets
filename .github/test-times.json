@@ -491,7 +491,8 @@
       "tests/test_ci_workflows.py": [
         2.49,
         3.74,
-        2.04
+        2.04,
+        3.78
       ],
       "tests/test_common.py": [
         0.22
@@ -504,7 +505,8 @@
         4.22,
         2.62,
         4.34,
-        2.59
+        2.59,
+        4.58
       ],
       "tests/test_counter_timeout.py": [
         6.27
@@ -521,7 +523,8 @@
         12.03,
         12.47,
         7.13,
-        6.87
+        6.87,
+        12.57
       ],
       "tests/test_extra_orgs.py": [
         0.03
@@ -563,7 +566,8 @@
         5.4,
         2.94,
         5.36,
-        3.38
+        3.38,
+        7.3
       ],
       "tests/test_install_python.py": [
         0.0
@@ -588,7 +592,8 @@
       "tests/test_ratchet_push_delivery.py": [
         11.33,
         16.69,
-        9.49
+        9.49,
+        16.56
       ],
       "tests/test_ratchet_staging.py": [
         1.41,
@@ -628,12 +633,14 @@
         6.1,
         8.69,
         10.62,
-        6.41
+        6.41,
+        10.16
       ],
       "tests/test_speed_seeding.py": [
         2.21,
         3.35,
-        1.61
+        1.61,
+        3.47
       ],
       "tests/test_speed_text.py": [
         0.01
@@ -641,7 +648,8 @@
       "tests/test_speed_workflow.py": [
         22.12,
         31.99,
-        19.23
+        19.23,
+        32.8
       ],
       "tests/test_stars.py": [
         0.32
@@ -658,7 +666,8 @@
       "tests/test_unit_runner.py": [
         33.59,
         45.88,
-        29.35
+        29.35,
+        44.09
       ],
       "tests/test_version.py": [
         0.03
@@ -724,7 +733,8 @@
         6.77,
         11.56,
         12.88,
-        7.02
+        7.02,
+        12.61
       ],
       "tests/test_extra_orgs.py": [
         0.03
@@ -754,7 +764,8 @@
         5.07
       ],
       "tests/test_impact_loc.py": [
-        3.39
+        3.39,
+        4.42
       ],
       "tests/test_impact_loc_coverage.py": [
         7.18,
@@ -776,7 +787,8 @@
         4.17,
         6.42,
         4.32,
-        7.5
+        7.5,
+        8.01
       ],
       "tests/test_install_python.py": [
         0.0
@@ -908,7 +920,8 @@
         4.74,
         2.85,
         4.99,
-        5.12
+        5.12,
+        3.26
       ],
       "tests/test_common.py": [
         0.74
@@ -968,7 +981,8 @@
         46.64,
         26.96,
         48.85,
-        69.08
+        69.08,
+        21.52
       ],
       "tests/test_impact_loc.py": [
         9.38,
@@ -979,7 +993,8 @@
         3.04,
         4.47,
         3.27,
-        3.47
+        3.47,
+        10.21
       ],
       "tests/test_impact_loc_coverage.py": [
         12.38,
@@ -1192,7 +1207,8 @@
         41.7,
         45.42,
         170.75,
-        87.84
+        87.84,
+        134.88
       ],
       "tests/test_extra_orgs.py": [
         0.1
@@ -1221,10 +1237,10 @@
         50.55,
         30.27,
         51.86,
-        31.81
+        31.81,
+        19.16
       ],
       "tests/test_impact_loc.py": [
-        10.87,
         7.31,
         14.51,
         5.95,
@@ -1233,14 +1249,16 @@
         3.7,
         44.2,
         4.45,
-        3.16
+        3.16,
+        10.08
       ],
       "tests/test_impact_loc_coverage.py": [
         11.4,
         7.75,
         12.8,
         6.44,
-        6.33
+        6.33,
+        13.08
       ],
       "tests/test_impact_quoted_paths.py": [
         0.01
@@ -1250,7 +1268,8 @@
       ],
       "tests/test_impact_unresolved.py": [
         0.23,
-        1.45
+        1.45,
+        3.59
       ],
       "tests/test_install.py": [
         0.01
@@ -1270,14 +1289,16 @@
         7.73,
         10.05,
         10.84,
-        10.17
+        10.17,
+        38.29
       ],
       "tests/test_population_digest.py": [
         4.0,
         2.44,
         5.09,
         6.38,
-        3.34
+        3.34,
+        2.29
       ],
       "tests/test_ratchet_concurrency.py": [
         0.04
@@ -1292,17 +1313,21 @@
         0.25
       ],
       "tests/test_render.py": [
-        1.19
+        1.19,
+        2.36
       ],
       "tests/test_responsiveness.py": [
-        0.91
+        0.91,
+        3.79
       ],
       "tests/test_rest_cache.py": [
-        0.36
+        0.36,
+        1.86
       ],
       "tests/test_resync_memory.py": [
         0.88,
-        1.93
+        1.93,
+        10.86
       ],
       "tests/test_score_growers.py": [
         0.88
