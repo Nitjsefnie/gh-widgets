@@ -386,41 +386,16 @@ class CacheFile(unittest.TestCase):
 class EnvDefaults(unittest.TestCase):
     """The prefixed env name wins; the bare legacy spelling still feeds the default."""
 
-    def parse(self, env, *argv):
-        with mock.patch.dict(os.environ, env, clear=True), \
-                mock.patch.object(sys, "argv", ["render.py", *argv]):
-            args, _token = render.parse_args()
-        return args
-
-    def test_user_default_reads_the_env_name(self):
-        self.assertEqual(self.parse({"GH_USER": "bare"},
-                                    "--token", "t").user, "bare")
-        both = {"GH_USER": "bare", "GH_WIDGETS_GH_USER": "prefixed"}
-        self.assertEqual(self.parse(both, "--token", "t").user, "prefixed")
-
-    def test_token_file_default_reads_the_env_name(self):
-        args = self.parse({"GH_TOKEN_FILE": "/bare/token"},
-                          "--user", "u", "--token", "t")
-        self.assertEqual(args.token_file, "/bare/token")
-        both = {"GH_TOKEN_FILE": "/bare/token",
-                "GH_WIDGETS_GH_TOKEN_FILE": "/prefixed/token"}
-        args = self.parse(both, "--user", "u", "--token", "t")
-        self.assertEqual(args.token_file, "/prefixed/token")
-
-    def test_out_dir_default_reads_the_env_name(self):
-        args = self.parse({"OUT_DIR": "/bare/out"}, "--user", "u",
-                          "--token", "t")
-        self.assertEqual(args.out_dir, "/bare/out")
-        both = {"OUT_DIR": "/bare/out", "GH_WIDGETS_OUT_DIR": "/prefixed/out"}
-        args = self.parse(both, "--user", "u", "--token", "t")
-        self.assertEqual(args.out_dir, "/prefixed/out")
-
-    def test_theme_default_reads_the_env_name(self):
-        args = self.parse({"THEME": "gruvbox"}, "--user", "u", "--token", "t")
-        self.assertEqual(args.theme, "gruvbox")
-        both = {"THEME": "gruvbox", "GH_WIDGETS_THEME": "github-dark"}
-        args = self.parse(both, "--user", "u", "--token", "t")
-        self.assertEqual(args.theme, "github-dark")
+    def test_argparse_defaults_read_the_env_name(self):
+        for attr, name, bare, prefixed in (("user", "GH_USER", "bare", "prefixed"),
+                                           ("token_file", "GH_TOKEN_FILE", "/bare/token", "/prefixed/token"),
+                                           ("out_dir", "OUT_DIR", "/bare/out", "/prefixed/out"),
+                                           ("theme", "THEME", "gruvbox", "github-dark")):
+            for env, expected in (({name: bare}, bare), ({name: bare, "GH_WIDGETS_" + name: prefixed}, prefixed)):
+                user = [] if attr == "user" else ["--user", "u"]
+                with self.subTest(env=env), mock.patch.dict(os.environ, env, clear=True), \
+                        mock.patch.object(sys, "argv", ["render.py", "--token", "t", *user]):
+                    self.assertEqual(getattr(render.parse_args()[0], attr), expected)
 
 
 class WindowedCalendar(unittest.TestCase):
