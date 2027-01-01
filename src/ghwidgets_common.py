@@ -22,6 +22,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import namedtuple
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -91,7 +92,7 @@ take_last_acquisition = ghwidgets_journal.take_last_acquisition
 
 
 # Bumped on an interface change; each script pins the version it expects.
-COMMON_VERSION = 21
+COMMON_VERSION = 22
 
 
 # One import-time switch, shared by all instrumentation in this renderer.
@@ -573,10 +574,10 @@ query($login: String!, $cursor: String) {
 PR_NODES_QUERY = "query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest {" + PR_FIELDS + "} } }"
 
 ISSUE_QUERY = """
-query($login: String!, $cursor: String) {
+query($login: String!, $cursor: String, $since: DateTime) {
   user(login: $login) {
     issues(first: 100, after: $cursor,
-           states: [OPEN, CLOSED],
+           states: [OPEN, CLOSED], filterBy: {since: $since},
            orderBy: {field: CREATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
@@ -681,9 +682,14 @@ def fetch_pull_requests(token, login, cached_prs=None, max_pages: Optional[int] 
 # pylint: enable=too-many-locals,too-many-branches
 
 
-def fetch_issues(token, login, max_pages: Optional[int] = 1000, gql_fn=None):
-    # Issues can be reopened, so the full list is re-paged each run. Reaching ``max_pages`` raises PaginationLimitError.
+def fetch_issues(token, login, cached=None, max_pages: Optional[int] = 1000, gql_fn=None):
+    # With ``cached``, only issues updated since its newest are read (reopening counts; a deleted one stays
+    # until --resync), an hour over for late listings. Reaching ``max_pages`` raises PaginationLimitError.
     g = gql_fn or gql
+    since = None
+    if cached and all(node.get("id") and node.get("updatedAt") for node in cached):
+        newest = datetime.fromisoformat(max(node["updatedAt"] for node in cached))
+        since = (newest - timedelta(hours=1)).isoformat()
     issues = []
     cursor = None
     seen_cursors = {None}
@@ -693,7 +699,7 @@ def fetch_issues(token, login, max_pages: Optional[int] = 1000, gql_fn=None):
             raise PaginationLimitError(
                 f"issues pagination limit {max_pages} reached after "
                 f"cursor {cursor!r}")
-        page = g(token, ISSUE_QUERY, {"login": login, "cursor": cursor})["user"][
+        page = g(token, ISSUE_QUERY, {"login": login, "cursor": cursor, "since": since})["user"][
             "issues"]
         pages += 1
         issues.extend(page["nodes"])
@@ -711,7 +717,9 @@ def fetch_issues(token, login, max_pages: Optional[int] = 1000, gql_fn=None):
                 "cursor")
         seen_cursors.add(next_cursor)
         cursor = next_cursor
-    return issues
+    if since is None:
+        return issues
+    return list({node["id"]: node for node in [*(cached or []), *issues]}.values())
 
 
 def fmt_sig(value):

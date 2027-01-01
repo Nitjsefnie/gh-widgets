@@ -34,7 +34,7 @@ common = _load_common()
 
 # A mismatch means one file was copied without the other; fail here rather
 # than render wrong numbers from a stale module.
-REQUIRED_COMMON = 21
+REQUIRED_COMMON = 22
 common.check_version(REQUIRED_COMMON)
 
 # Re-exported; call sites resolve them through module globals so tests can patch `gql`.
@@ -367,8 +367,8 @@ def fetch_pull_requests(token, login, cached_prs=None, max_pages=1000):
     return common.fetch_pull_requests(token, login, cached_prs, max_pages, gql_fn=gql)
 
 
-def fetch_issues(token, login, max_pages=1000):
-    return common.fetch_issues(token, login, max_pages, gql_fn=gql)
+def fetch_issues(token, login, cached=None, max_pages=1000):
+    return common.fetch_issues(token, login, cached, max_pages, gql_fn=gql)
 
 
 def external_contributions(prs, login, orgs):
@@ -685,12 +685,12 @@ def parse_args():
     return args, token
 
 
-def public_prs(token, user, prs):
-    # A merged PR stays cached after its repository is deleted or made private.
+def public_nodes(token, user, prs, issues):
+    # Both stay cached after their repository is deleted or made private.
     insiders = common.insider_set(user["login"], [o["login"] for o in common.admin_orgs(user["organizations"]["nodes"])])
-    repos = sorted({pr["repository"]["nameWithOwner"] for pr in prs if common.is_external(pr, insiders)})
+    repos = sorted({pr["repository"]["nameWithOwner"] for pr in prs + issues if common.is_external(pr, insiders)})
     gone = set(repos) - set(common.share.public_now(token, repos, gql, common.timing_sleep, dropped_from="the external card"))
-    return [pr for pr in prs if pr["repository"]["nameWithOwner"] not in gone]
+    return [[node for node in nodes if node["repository"]["nameWithOwner"] not in gone] for nodes in (prs, issues)]
 
 
 def load_inputs(args, token, cache_file):
@@ -711,7 +711,7 @@ def load_inputs(args, token, cache_file):
                 "fetch_pull_requests": pool.submit(
                     fetch_pull_requests, token, args.user,
                     None if args.resync else (prs_by_id or cache.get("prs") or None)),
-                "fetch_issues": pool.submit(fetch_issues, token, args.user),
+                "fetch_issues": pool.submit(fetch_issues, token, args.user, cache.get("issues")),
             }
             if share_path is not None:
                 tasks["fetch_identity"] = pool.submit(
@@ -729,7 +729,7 @@ def load_inputs(args, token, cache_file):
         else:
             prs_by_id = results["fetch_pull_requests"][1]
         phase = "fetch_public_repos"
-        results[phase] = public_prs(token, user, prs)
+        results[phase] = public_nodes(token, user, prs, issues)
     except Exception as exc:
         # A failed fetch (after gql's retries) renders from cache, but only a complete one.
         if not cache_complete(cache):
@@ -750,7 +750,7 @@ def load_inputs(args, token, cache_file):
         "prs": prs_by_id,
         "issues": issues,
     })
-    return user, results["fetch_public_repos"], issues, None
+    return user, *results["fetch_public_repos"], None
 
 
 ExternalCounts = namedtuple(

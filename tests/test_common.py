@@ -981,9 +981,28 @@ class FetchIssues(unittest.TestCase):
                           "first page must start from no cursor")
         self.assertEqual(self.calls[1]["cursor"], "c1")
 
-    def test_repages_every_run_rather_than_caching(self):
-        # Issues can be REOPENED, so no cached_* parameter or module state
-        # may let a second run skip the fetch.
+    def test_cached_issues_are_merged_with_those_updated_since(self):
+        def node(number, updated, state="OPEN"):
+            return {"id": f"I_{number}", "updatedAt": updated, "state": state}
+        kept = node(1, "2026-12-01T00:00:00Z")
+        cached = [node(2, "2026-12-31T09:30:00Z"), kept]
+        fresh = [node(3, "2026-12-31T10:00:00Z"), node(2, "2026-12-31T10:05:00Z", "CLOSED")]
+        g = self.paged_gql([{"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": fresh}])
+        issues = common.fetch_issues("t", "me", cached, gql_fn=g)
+        self.assertEqual([call["since"] for call in self.calls], ["2026-12-31T08:30:00+00:00"])
+        self.assertEqual(issues, [fresh[1], kept, fresh[0]])
+
+    def test_cached_issues_without_an_id_or_update_time_are_all_read_again(self):
+        fresh = [{"id": "I_1"}]
+        g = self.paged_gql([{"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": fresh}])
+        for broken in ({"id": "I_2"}, {"updatedAt": "2026-12-31T09:30:00Z"}):
+            with self.subTest(broken=broken):
+                cached = [{"id": "I_3", "updatedAt": "2026-12-31T09:30:00Z"}, broken]
+                self.assertEqual(common.fetch_issues("t", "me", cached, gql_fn=g), fresh)
+                self.assertIsNone(self.calls[-1]["since"])
+
+    def test_repages_every_run_without_cached_issues(self):
+        # No module state may let a second run skip the fetch.
         page = [{"pageInfo": {"hasNextPage": False, "endCursor": None},
                  "nodes": [{"id": "I_1"}]}]
         g = self.paged_gql(page)

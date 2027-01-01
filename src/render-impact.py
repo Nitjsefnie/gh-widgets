@@ -27,7 +27,7 @@ def _load_sibling(name, remedy):
 common = _load_sibling("ghwidgets_common.py", "install.sh copies both; a partial copy is not usable")
 
 # GH_TOKEN needs `public_repo`; `read:user` is not needed since identity comes from login, databaseId and orgs.
-REQUIRED_COMMON = 21
+REQUIRED_COMMON = 22
 common.check_version(REQUIRED_COMMON)
 
 CACHE_VERSION = 1
@@ -89,8 +89,8 @@ def fetch_pull_requests(token, login, cached_prs=None, max_pages=1000):
                                       gql_fn=gql)
 
 
-def fetch_issues(token, login, max_pages=1000):
-    return common.fetch_issues(token, login, max_pages, gql_fn=gql)
+def fetch_issues(token, login, cached=None, max_pages=1000):
+    return common.fetch_issues(token, login, cached, max_pages, gql_fn=gql)
 
 
 def fetch_repo_totals(token, repos):
@@ -502,7 +502,7 @@ def fetch_all(token, user, cache, resync):  # pylint: disable=too-many-locals
             prs, prs_by_id = fetch_pull_requests(
                 token, me.login, None if resync else cache.get("prs") or None)
         with timed_phase("fetch_issues"), common.acquisition("fetch_issues"):
-            issues = fetch_issues(token, me.login)
+            issues = fetch_issues(token, me.login, None if resync else cache.get("issues"))
     insiders = me.insiders
     repos = sorted({n["repository"]["nameWithOwner"]
                     for n in prs + issues
