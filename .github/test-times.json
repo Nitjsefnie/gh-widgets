@@ -40,7 +40,8 @@
         2.4,
         6.42,
         2.01,
-        4.95
+        4.95,
+        6.39
       ],
       "tests/test_common.py": [
         0.38
@@ -104,7 +105,8 @@
       "tests/test_impact_loc.py": [
         5.08,
         6.43,
-        8.01
+        8.01,
+        4.82
       ],
       "tests/test_impact_loc_coverage.py": [
         10.07,
@@ -129,13 +131,17 @@
         8.45,
         4.35,
         8.9,
-        10.9
+        10.9,
+        9.24
       ],
       "tests/test_install_python.py": [
         0.0
       ],
       "tests/test_interpreter_move.py": [
         0.36
+      ],
+      "tests/test_narrow_cards.py": [
+        0.02
       ],
       "tests/test_pins.py": [
         0.01
@@ -204,7 +210,8 @@
         10.88,
         10.71,
         20.39,
-        8.82
+        8.82,
+        20.32
       ],
       "tests/test_speed_seeding.py": [
         3.74,
@@ -362,13 +369,17 @@
       "tests/test_install.py": [
         4.62,
         6.78,
-        8.09
+        8.09,
+        9.05
       ],
       "tests/test_install_python.py": [
         0.0
       ],
       "tests/test_interpreter_move.py": [
         0.44
+      ],
+      "tests/test_narrow_cards.py": [
+        0.02
       ],
       "tests/test_pins.py": [
         0.02
@@ -574,6 +585,9 @@
       ],
       "tests/test_interpreter_move.py": [
         0.42
+      ],
+      "tests/test_narrow_cards.py": [
+        0.01
       ],
       "tests/test_pins.py": [
         0.01
@@ -796,6 +810,9 @@
       "tests/test_interpreter_move.py": [
         0.36
       ],
+      "tests/test_narrow_cards.py": [
+        0.02
+      ],
       "tests/test_pins.py": [
         0.01
       ],
@@ -912,7 +929,6 @@
         1.26
       ],
       "tests/test_ci_workflows.py": [
-        4.56,
         3.23,
         4.9,
         2.63,
@@ -921,7 +937,8 @@
         2.85,
         4.99,
         5.12,
-        3.26
+        3.26,
+        5.48
       ],
       "tests/test_common.py": [
         0.74
@@ -936,7 +953,8 @@
         2.11,
         3.94,
         2.03,
-        4.07
+        4.07,
+        4.62
       ],
       "tests/test_counter_timeout.py": [
         0.0
@@ -946,7 +964,8 @@
         3.27,
         0.95,
         3.2,
-        1.19
+        1.19,
+        2.95
       ],
       "tests/test_e2e_bench.py": [
         69.47,
@@ -955,7 +974,8 @@
         48.68,
         103.38,
         127.3,
-        61.07
+        61.07,
+        94.47
       ],
       "tests/test_extra_orgs.py": [
         0.11,
@@ -968,7 +988,8 @@
         13.97,
         9.08,
         20.11,
-        9.26
+        9.26,
+        16.5
       ],
       "tests/test_impact_bots.py": [
         0.27
@@ -982,10 +1003,10 @@
         26.96,
         48.85,
         69.08,
-        21.52
+        21.52,
+        26.31
       ],
       "tests/test_impact_loc.py": [
-        9.38,
         11.85,
         6.96,
         14.83,
@@ -994,7 +1015,8 @@
         4.47,
         3.27,
         3.47,
-        10.21
+        10.21,
+        14.49
       ],
       "tests/test_impact_loc_coverage.py": [
         12.38,
@@ -1002,7 +1024,8 @@
         12.81,
         6.97,
         6.79,
-        9.96
+        9.96,
+        11.64
       ],
       "tests/test_impact_quoted_paths.py": [
         0.01
@@ -1023,6 +1046,9 @@
       "tests/test_interpreter_move.py": [
         0.96
       ],
+      "tests/test_narrow_cards.py": [
+        0.03
+      ],
       "tests/test_pins.py": [
         0.06
       ],
@@ -1042,7 +1068,8 @@
         14.15,
         2.38,
         2.99,
-        2.06
+        2.06,
+        4.65
       ],
       "tests/test_ratchet_concurrency.py": [
         0.06
@@ -1241,7 +1268,6 @@
         19.16
       ],
       "tests/test_impact_loc.py": [
-        7.31,
         14.51,
         5.95,
         4.55,
@@ -1250,7 +1276,8 @@
         44.2,
         4.45,
         3.16,
-        10.08
+        10.08,
+        10.15
       ],
       "tests/test_impact_loc_coverage.py": [
         11.4,
@@ -1269,7 +1296,8 @@
       "tests/test_impact_unresolved.py": [
         0.23,
         1.45,
-        3.59
+        3.59,
+        0.31
       ],
       "tests/test_install.py": [
         0.01
@@ -1279,6 +1307,9 @@
       ],
       "tests/test_interpreter_move.py": [
         0.92
+      ],
+      "tests/test_narrow_cards.py": [
+        0.02
       ],
       "tests/test_pins.py": [
         0.09
@@ -1290,7 +1321,8 @@
         10.05,
         10.84,
         10.17,
-        38.29
+        38.29,
+        7.16
       ],
       "tests/test_population_digest.py": [
         4.0,
@@ -1298,7 +1330,8 @@
         5.09,
         6.38,
         3.34,
-        2.29
+        2.29,
+        2.49
       ],
       "tests/test_ratchet_concurrency.py": [
         0.04
@@ -1318,7 +1351,8 @@
       ],
       "tests/test_responsiveness.py": [
         0.91,
-        3.79
+        3.79,
+        0.84
       ],
       "tests/test_rest_cache.py": [
         0.36,
@@ -1343,7 +1377,8 @@
         2.28,
         4.79,
         2.58,
-        4.11
+        4.11,
+        2.61
       ],
       "tests/test_speed_seeding.py": [
         0.31
