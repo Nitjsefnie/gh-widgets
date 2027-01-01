@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -540,30 +541,14 @@ class CardAndCLI(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 popularity.parse_args()
 
-    def parse(self, env):
-        with mock.patch.dict(os.environ, env, clear=True), \
-                mock.patch.object(sys, 'argv',
-                                  ['render-popularity.py', '--token', 't']):
-            args, _token = popularity.parse_args()
-        return args
-
-    def test_token_file_default_reads_the_env_name(self):
-        self.assertEqual(self.parse(
-            {'GH_TOKEN_FILE': '/bare/t'}).token_file, '/bare/t')
-        both = {'GH_TOKEN_FILE': '/bare/t',
-                'GH_WIDGETS_GH_TOKEN_FILE': '/prefixed/t'}
-        self.assertEqual(self.parse(both).token_file, '/prefixed/t')
-
-    def test_out_dir_default_reads_the_env_name(self):
-        self.assertEqual(self.parse(
-            {'OUT_DIR': '/bare/out'}).out_dir, '/bare/out')
-        both = {'OUT_DIR': '/bare/out', 'GH_WIDGETS_OUT_DIR': '/prefixed/out'}
-        self.assertEqual(self.parse(both).out_dir, '/prefixed/out')
-
-    def test_theme_default_reads_the_env_name(self):
-        self.assertEqual(self.parse({'THEME': 'gruvbox'}).theme, 'gruvbox')
-        both = {'THEME': 'gruvbox', 'GH_WIDGETS_THEME': 'github-dark'}
-        self.assertEqual(self.parse(both).theme, 'github-dark')
+    def test_argparse_defaults_read_the_env_name(self):
+        for attr, name, bare, prefixed in (('token_file', 'GH_TOKEN_FILE', '/bare/t', '/prefixed/t'),
+                                           ('out_dir', 'OUT_DIR', '/bare/out', '/prefixed/out'),
+                                           ('theme', 'THEME', 'gruvbox', 'github-dark')):
+            for env, expected in (({name: bare}, bare), ({name: bare, 'GH_WIDGETS_' + name: prefixed}, prefixed)):
+                with self.subTest(env=env), mock.patch.dict(os.environ, env, clear=True), \
+                        mock.patch.object(sys, 'argv', ['render-popularity.py', '--token', 't']):
+                    self.assertEqual(getattr(popularity.parse_args()[0], attr), expected)
 
     def test_help_from_other_directory(self):
         with _ghw_temp.tempdir() as directory:
@@ -573,6 +558,20 @@ class CardAndCLI(unittest.TestCase):
         self.assertIn('--token-file', proc.stdout)
         self.assertNotIn('--resync', proc.stdout)
         self.assertNotIn('--cache-file', proc.stdout)
+
+    def test_a_failed_run_prints_one_line_and_exits_like_the_other_renderers(self):
+        refused = urllib.error.HTTPError('url', 401, 'Unauthorized', Message(), io.BytesIO(b'Bad credentials'))
+        self.addCleanup(refused.close)
+        for error, env, code, line in (
+                (refused, {'GH_TOKEN': 't'}, 1, 'HTTP 401: Bad credentials\n'),
+                (urllib.error.URLError('no route'), {'GH_TOKEN': 't'}, 2, 'error: <urlopen error no route>\n'),
+                (None, {'GH_WIDGETS_GH_TOKEN_FILE': 'absent'}, 2, "error: [Errno 2] No such file or directory: 'absent'\n")):
+            with self.subTest(line=line), mock.patch.object(sys, 'argv', ['render-popularity.py']), \
+                    mock.patch.dict(os.environ, env, clear=True), mock.patch.object(popularity.time, 'sleep'), \
+                    mock.patch.object(popularity.urllib.request, 'urlopen', side_effect=error), \
+                    contextlib.redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as caught:
+                runpy.run_path(str(ROOT / 'src/render-popularity.py'), run_name='__main__')
+            self.assertEqual((caught.exception.code, stderr.getvalue()), (code, line))
 
 
 if __name__ == '__main__':
