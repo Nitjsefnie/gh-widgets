@@ -663,20 +663,19 @@ def fetch_pull_requests(token, login, cached_prs=None, max_pages: Optional[int] 
         and any(key in node for key in ("mergedAt", "closedAt", "updatedAt"))
         and not (node.get("mergedAt") or node.get("closedAt"))
     }
-    live_ids = set()
-    for node in live:
-        live_ids.add(node["id"])
-        known[node["id"]] = node
+    live_ids = {node["id"] for node in live}
+    known.update({node["id"]: node for node in live})
     if cached_prs is not None:
         sweep = g(token, PR_QUERY % "[MERGED]", {"login": login, "cursor": None},
                   allow_errors_in=("user", "pullRequests", "nodes"))["user"]["pullRequests"]
-        known.update({node["id"]: node
-                      for node in sweep["nodes"] if node is not None})
+        live += [node for node in sweep["nodes"] if node is not None]
+        known.update({node["id"]: node for node in live})
         absent = [pid for pid, node in known.items() if not node["merged"] and pid not in live_ids]
-        known.update({node["id"]: node for node in fetch_pull_request_nodes(g, token, absent)})
+        live += fetch_pull_request_nodes(g, token, absent)
         if repair_ids:
             # An incomplete cached merge is replaced by the cold-cache query before persisting.
             return fetch_pull_requests(token, login, None, max_pages, gql_fn=g)
+        known = share.merge_nodes(known, live)
     return list(known.values()), known
 # pylint: enable=too-many-locals,too-many-branches
 
@@ -706,7 +705,7 @@ def fetch_issues(token, login, cached=None, max_pages: Optional[int] = 1000, gql
         cursor = advance_cursor("issues", page["pageInfo"], cursor, seen_cursors)
     if since is None:
         return issues
-    return list({node["id"]: node for node in [*(cached or []), *issues]}.values())
+    return list(share.merge_nodes({node["id"]: node for node in cached or []}, issues).values())
 
 
 def write_cards(C, out, svgs, fetched_at=None):
