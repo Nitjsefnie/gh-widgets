@@ -173,6 +173,14 @@ class UnitSchedule(unittest.TestCase):
                 self.assertEqual(profile['orgs'], 'A,B')
                 self.assertTrue(profile['cache'].endswith('/profile-cache.json'))
 
+    def test_the_example_resync_rereads_everything_with_the_hourly_units_settings(self):
+        hourly, resync = ((ROOT / 'examples' / unit).read_text(encoding='utf-8').splitlines() for unit in UNITS)
+        self.assertEqual([line for line in resync if line.startswith('ExecStart=')], [
+            'ExecStart=/usr/local/bin/render-gh-widgets.py --resync',
+            'ExecStart=/usr/local/bin/render-impact.py --resync',
+            'ExecStart=/usr/local/bin/render-responsiveness.py'])
+        self.assertEqual(*([line for line in unit if line.startswith('Environment=')] for unit in (hourly, resync)))
+
     def test_org_lookup_timing_is_opt_in_and_lookup_failure_propagates(self):
         for unit in UNITS:
             for timing in ('', '1'):

@@ -50,13 +50,14 @@ sudo ./install.sh              # -> /usr/local/bin, or pass a directory
 echo "ghp_xxx..." | sudo tee /etc/gh-widget.token
 sudo chmod 600 /etc/gh-widget.token
 
-# customise the service unit (username, output dir, theme)
-sudo cp examples/gh-widgets.service /etc/systemd/system/
-sudo cp examples/gh-widgets.timer   /etc/systemd/system/
-sudoedit /etc/systemd/system/gh-widgets.service   # set GH_WIDGETS_GH_USER, GH_WIDGETS_OUT_DIR
+# customise both service units alike (username, output dir, theme)
+sudo cp examples/gh-widgets.service        examples/gh-widgets.timer        /etc/systemd/system/
+sudo cp examples/gh-widgets-resync.service examples/gh-widgets-resync.timer /etc/systemd/system/
+# set GH_WIDGETS_GH_USER, GH_WIDGETS_OUT_DIR
+sudoedit /etc/systemd/system/gh-widgets.service /etc/systemd/system/gh-widgets-resync.service
 
 sudo systemctl daemon-reload
-sudo systemctl enable --now gh-widgets.timer
+sudo systemctl enable --now gh-widgets.timer gh-widgets-resync.timer
 
 # verify: the seven SVGs of the Embedding section, each with its -narrow.svg
 sudo systemctl start gh-widgets.service
@@ -66,6 +67,10 @@ ls -la /var/www/example.com/widgets/
 The first run takes longest, because `render-impact.py` clones the external
 repositories you contributed to. Without a network `render.py` prints nothing
 for about 90 seconds, while it retries, and then one error line.
+
+The hourly timer reads what changed since the last run; the weekly one reads
+everything again, which corrects what an hourly run cannot see (see
+[Caching](#caching)).
 
 Then add the nginx snippet from `examples/nginx.conf` (CORS + cache-control).
 Star-history cards need a repository list and a service line of their own; see
@@ -77,7 +82,8 @@ ones in `examples/`.
 
 ### Update and remove
 
-To update, pull and install again; the units and the token stay as they are:
+To update, pull and install again; the units and the token stay as they are. An
+install without `gh-widgets-resync.timer` adds its two units as in Install:
 
 ```sh
 git pull --ff-only
@@ -87,8 +93,9 @@ sudo ./install.sh
 To remove everything the steps above created, except the rendered SVGs:
 
 ```sh
-sudo systemctl disable --now gh-widgets.timer
-sudo rm /etc/systemd/system/gh-widgets.service /etc/systemd/system/gh-widgets.timer
+sudo systemctl disable --now gh-widgets.timer gh-widgets-resync.timer
+sudo rm /etc/systemd/system/gh-widgets.service /etc/systemd/system/gh-widgets.timer \
+  /etc/systemd/system/gh-widgets-resync.service /etc/systemd/system/gh-widgets-resync.timer
 sudo systemctl daemon-reload
 (cd /usr/local/bin && sudo rm run-gh-widgets.sh render-gh-widgets.py \
   render-impact.py render-responsiveness.py render-stars.py render-popularity.py \
@@ -392,14 +399,17 @@ renderer caches the data that cannot change and refetches only what can.
   never treated as final.
 - Issues are cached too, and a run reads only those updated since the newest
   cached one, with an hour of overlap. A deleted or transferred issue stays
-  counted until the next `--resync`.
+  counted until the next `--resync`, and a repository made public or moved to
+  another owner is judged by its old state until then or until one of its issues
+  is updated. Once one is, every cached issue and PR of a renamed repository
+  takes its new name.
 - A cold cache backfills the year in 12 monthly windows rather than one
   full-year request, so the first run cannot trip the node limit.
 - If a fetch fails and a cache exists, the widgets render from cache and the
   card shows the cache timestamp, so staleness is visible rather than silent.
-- `--resync` discards the cache and rebuilds it. Run it periodically (a weekly
-  timer is enough) so nothing depends indefinitely on `MERGED` being one-way or on
-  an issue that is gone.
+- `--resync` discards the cache and rebuilds it. `gh-widgets-resync.timer` runs it
+  weekly, so nothing depends indefinitely on `MERGED` being one-way, on an issue
+  that is gone or on a calendar day the cache is missing.
 
 ## Themes
 
