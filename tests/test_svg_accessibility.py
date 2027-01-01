@@ -102,6 +102,14 @@ class CardAccessibility(unittest.TestCase):
             render.render_languages(render.THEMES["tokyonight"], []),
             "languages", "Top languages", "No language data available.")
 
+    def test_languages_card_is_as_high_as_its_rows(self):
+        for rows, height in ((0, "108"), (1, "158"), (2, "176"), (5, "230"), (6, "230")):
+            with self.subTest(rows=rows):
+                svg = render.render_languages(
+                    render.THEMES["tokyonight"], [(f"L{i}", 1, 10.0, "#3572A5") for i in range(rows)])
+                self.assertEqual(ET.fromstring(svg).get("height"), height)
+                self.assertEqual("no language data yet" in svg, rows == 0)
+
     def test_cache_notice_stands_clear_of_the_text_above(self):
         c, user = render.THEMES["tokyonight"], {"login": "o", "followers": {"totalCount": 1}}
         for svg in (render.render_stats(c, user, 1, 1, 1, 1), render.render_external(c, 3, 2, 1, 3, 2, 1),
