@@ -630,14 +630,15 @@ def render_languages(C, langs):
         seg = min(LANGUAGE_GAP, left[1] - LANGUAGE_MIN_VISIBLE,
                   right[1] - LANGUAGE_MIN_VISIBLE)
         rects.append(f'<rect x="{right[0] - seg/2:.3f}" y="{y}" width="{seg:.3f}" height="10" fill="{C["bg"]}"/>')
+    chart = f"""<rect x="{bar_x}" y="{y}" width="{bar_w}" height="10" rx="2" fill="{C['border']}"/>
+  {''.join(rects)}
+  {language_legend(C, top)}""" if top else f'<text x="20" y="{y}" fill="{C["dim"]}" font-size="11">no language data yet</text>'
     body = f"""
   <text x="20" y="34" fill="{C['cyan']}" font-size="14" font-weight="600">top languages</text>
   <text x="20" y="52" fill="{C['dim']}" font-size="11">by bytes of code, public repos</text>
   <line x1="20" y1="64" x2="400" y2="64" stroke="{C['border']}"/>
-  <rect x="{bar_x}" y="{y}" width="{bar_w}" height="10" rx="2" fill="{C['border']}"/>
-  {''.join(rects)}
-  {language_legend(C, top)}"""
-    return base_card(C, 420, 230, body, card="languages",
+  {chart}"""
+    return base_card(C, 420, 140 + 18 * len(top) if top else 108, body, card="languages",
                      title="Top languages",
                      desc=(f"Top language: {top[0][0]} "
                            f"({top[0][2]:.1f}% of code bytes)."
