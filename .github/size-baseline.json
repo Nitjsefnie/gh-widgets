@@ -1,6 +1,6 @@
 {
   "trees": {
-    "tests/": 23800
+    "tests/": 23798
   },
   "schema_version": 1,
   "baseline": {
@@ -8,7 +8,7 @@
     "scripts/ci/aggregate_gate.py": 746,
     "scripts/ci/compare_counters.py": 850,
     "scripts/ci/counter.py": 644,
-    "src/ghwidgets_common.py": 742,
+    "src/ghwidgets_common.py": 741,
     "src/impact_loc.py": 559,
     "src/render-impact.py": 615,
     "src/render.py": 815,
@@ -16,7 +16,7 @@
     "tests/test_baseline.py": 841,
     "tests/test_changes_detect.py": 745,
     "tests/test_ci_workflows.py": 939,
-    "tests/test_common.py": 1171,
+    "tests/test_common.py": 1161,
     "tests/test_compare_counters.py": 525,
     "tests/test_counter.py": 678,
     "tests/test_data.py": 866,
