@@ -82,13 +82,18 @@ ones in `examples/`.
 
 ### Update and remove
 
-To update, pull and install again; the units and the token stay as they are. An
-install without `gh-widgets-resync.timer` adds its two units as in Install:
+To update, pull and install again:
 
 ```sh
 git pull --ff-only
 sudo ./install.sh
 ```
+
+The units and the token stay as they are, so an older install lacks what
+`examples/` has gained since. Add to your `gh-widgets.service` every `ExecStart`
+line of `examples/gh-widgets.service` that it does not have, in the order given
+there, or cards stay unrendered; then run `sudo systemctl daemon-reload`. Without
+`gh-widgets-resync.timer`, add its two units as in Install.
 
 To remove everything the steps above created, except the rendered SVGs:
 
