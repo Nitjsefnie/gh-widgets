@@ -118,6 +118,15 @@ class CardAccessibility(unittest.TestCase):
                               ET.fromstring(render.stamp_cache_notice(c, svg, "now")).iter(f"{{{self.SVG_NS}}}text")]
             self.assertGreaterEqual(notice - max(above), 16)
 
+    def test_long_display_name_is_shortened_and_kept_in_the_description(self):
+        for name, shown in (("x" * 39, None), ("x" * 40, "x" * 38 + "…"), ("字" * 19 + "x", None), ("字" * 20, "字" * 19 + "…"),
+                            ("x" * 37 + " yz", "x" * 37 + "…")):
+            with self.subTest(name=name):
+                root = ET.fromstring(render.render_stats(
+                    render.THEMES["tokyonight"], {"name": name, "login": "o", "followers": {"totalCount": 1}}, 1, 1, 1, 1))
+                self.assertEqual(root.findtext("{*}text"), shown or name)
+                self.assertEqual((root.findtext("{*}desc") or "").startswith(name), shown is not None)
+
     def test_impact_card_has_accessible_headline_figures(self):
         row = impact.ImpactRow(
             score=1.0, base=1.0, share=50.0, ours=250, total=500,
