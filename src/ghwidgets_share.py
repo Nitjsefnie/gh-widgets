@@ -45,6 +45,17 @@ def public_now(token, repos, gql_fn, pace_fn, fields="", dropped_from="the card"
     return public
 
 
+def merge_nodes(known, fresh):
+    """``known`` updated by ``fresh``, every node of one repository id carrying that repository's newest record."""
+    # A rename or transfer keeps the id, but nodes read before it hold the old name and owner.
+    def repo_id(node):
+        return node.get("repository", {}).get("id")
+
+    current = {repo_id(node): node["repository"] for node in [*known.values(), *fresh] if repo_id(node)}
+    return {key: {**node, "repository": current[repo_id(node)]} if repo_id(node) else node
+            for key, node in {**known, **{node["id"]: node for node in fresh}}.items()}
+
+
 def _pooled(group, chunks, pace_fn):
     from concurrent.futures import ThreadPoolExecutor  # pylint: disable=import-outside-toplevel
     with ThreadPoolExecutor(MAX_IN_FLIGHT) as pool:

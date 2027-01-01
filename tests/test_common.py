@@ -33,6 +33,10 @@ def repo(owner, name="r", private=False):
                            "owner": {"login": owner}}}
 
 
+def node_page(*nodes, cursor=None):
+    return {"pageInfo": {"hasNextPage": cursor is not None, "endCursor": cursor}, "nodes": list(nodes)}
+
+
 class InsiderSet(unittest.TestCase):
     def test_login_and_orgs_are_insiders(self):
         s = common.insider_set("Me", ["MyOrg", "Other"], extra=[])
@@ -430,9 +434,7 @@ class FetchPullRequests(unittest.TestCase):
                 nodes = merged_nodes
             else:
                 nodes = live_nodes
-            return {"user": {"pullRequests": {
-                "pageInfo": {"hasNextPage": False, "endCursor": None},
-                "nodes": nodes}}}
+            return {"user": {"pullRequests": node_page(*nodes)}}
         return _gql
 
     def test_warm_cache_discovers_pr_seen_only_in_merged_sweep(self):
@@ -448,6 +450,16 @@ class FetchPullRequests(unittest.TestCase):
         self.assertIn(sweep_only, prs)
         self.assertEqual(self.merged_calls, 1,
                          "merged sweep must be a single page, not paginated")
+
+    def test_a_renamed_repository_is_renamed_in_every_cached_pr(self):
+        def node(number, name):
+            return {"id": f"PR_{number}", "merged": True, "repository": {"id": "R_1", "nameWithOwner": name}}
+        cached = {"PR_1": node(1, "acme/old"), "PR_2": {"id": "PR_2", "merged": True, **repo("acme", "old")}}
+        for live, swept in (([node(3, "acme/new")], []), ([], [node(3, "acme/new")])):
+            with self.subTest(live=live):
+                _prs, by_id = common.fetch_pull_requests("t", "me", cached, gql_fn=self.fake_gql(live, swept))
+                self.assertEqual(by_id, {"PR_1": node(1, "acme/new"), "PR_2": cached["PR_2"],
+                                         "PR_3": node(3, "acme/new")})
 
     def test_persisted_incomplete_merge_resyncs_after_recent_sweep(self):
         cached = {
@@ -476,10 +488,7 @@ class FetchPullRequests(unittest.TestCase):
                 nodes = [sweep_node]
             else:
                 nodes = []
-            return {"user": {"pullRequests": {
-                "pageInfo": {"hasNextPage": False, "endCursor": None},
-                "nodes": nodes,
-            }}}
+            return {"user": {"pullRequests": node_page(*nodes)}}
 
         _prs, by_id = common.fetch_pull_requests(
             "t", "me", cached_prs=cached, gql_fn=gql_fn)
@@ -497,12 +506,8 @@ class FetchPullRequests(unittest.TestCase):
         self.assertEqual(self.merged_calls, 0)
 
     def test_no_limit_pages_until_has_next_page(self):
-        pages = iter([
-            {"pageInfo": {"hasNextPage": True, "endCursor": "c1"},
-             "nodes": [{"id": "PR_1", "merged": False}]},
-            {"pageInfo": {"hasNextPage": False, "endCursor": None},
-             "nodes": [{"id": "PR_2", "merged": True}]},
-        ])
+        pages = iter([node_page({"id": "PR_1", "merged": False}, cursor="c1"),
+                      node_page({"id": "PR_2", "merged": True})])
 
         def gql_fn(*_args, **_kwargs):
             return {"user": {"pullRequests": next(pages)}}
@@ -514,27 +519,19 @@ class FetchPullRequests(unittest.TestCase):
 
     def test_explicit_limit_raises_instead_of_returning_partial(self):
         def gql_fn(*_args, **_kwargs):
-            return {"user": {"pullRequests": {
-                "pageInfo": {"hasNextPage": True, "endCursor": "c1"},
-                "nodes": [{"id": "PR_1", "merged": False}],
-            }}}
+            return {"user": {"pullRequests": node_page({"id": "PR_1", "merged": False}, cursor="c1")}}
 
         with self.assertRaises(common.PaginationLimitError) as raised:
-            common.fetch_pull_requests("t", "me", max_pages=1,
-                                       gql_fn=gql_fn)
+            common.fetch_pull_requests("t", "me", max_pages=1, gql_fn=gql_fn)
         self.assertIn("pullRequests", str(raised.exception))
         self.assertIn("c1", str(raised.exception))
 
     def test_missing_next_cursor_raises_without_limit(self):
         def gql_fn(*_args, **_kwargs):
-            return {"user": {"pullRequests": {
-                "pageInfo": {"hasNextPage": True, "endCursor": None},
-                "nodes": [],
-            }}}
+            return {"user": {"pullRequests": {**node_page(cursor="c1"), "pageInfo": {"hasNextPage": True, "endCursor": None}}}}
 
         with self.assertRaises(common.PaginationLimitError) as raised:
-            common.fetch_pull_requests("t", "me", max_pages=None,
-                                       gql_fn=gql_fn)
+            common.fetch_pull_requests("t", "me", max_pages=None, gql_fn=gql_fn)
         self.assertIn("pullRequests", str(raised.exception))
         self.assertIn("None", str(raised.exception))
 
@@ -545,14 +542,10 @@ class FetchPullRequests(unittest.TestCase):
             self.assertIsNotNone(variables)
             assert variables is not None
             calls.append(variables["cursor"])
-            return {"user": {"pullRequests": {
-                "pageInfo": {"hasNextPage": True, "endCursor": "same"},
-                "nodes": [],
-            }}}
+            return {"user": {"pullRequests": node_page(cursor="same")}}
 
         with self.assertRaises(common.PaginationLimitError) as raised:
-            common.fetch_pull_requests("t", "me", max_pages=None,
-                                       gql_fn=gql_fn)
+            common.fetch_pull_requests("t", "me", max_pages=None, gql_fn=gql_fn)
         self.assertEqual(calls, [None, "same"])
         self.assertIn("pullRequests", str(raised.exception))
         self.assertIn("same", str(raised.exception))
@@ -601,9 +594,7 @@ class FetchPullRequests(unittest.TestCase):
             if "nodes(ids:" in query:
                 lookups.append((variables or {})["ids"])
                 return {"nodes": [pr(pid[3:], "MERGED") for pid in lookups[-1]]}
-            return {"user": {"pullRequests": {
-                "pageInfo": {"hasNextPage": False, "endCursor": None},
-                "nodes": [] if "[MERGED]" in query else [pr(0, "OPEN"), None]}}}
+            return {"user": {"pullRequests": node_page(*[] if "[MERGED]" in query else [pr(0, "OPEN"), None])}}
 
         cached = {f"PR_{n}": pr(n, "OPEN") for n in range(102)}
         _prs, by_id = common.fetch_pull_requests("t", "me", cached_prs=cached, gql_fn=gql_fn)
@@ -611,13 +602,9 @@ class FetchPullRequests(unittest.TestCase):
         self.assertEqual([len(ids) for ids in lookups], [100, 1], "GitHub refuses more than 100 ids per lookup")
 
     def test_unresolved_node_cold_run_returns_resolved_nodes(self):
-        g = self.fake_gql(
-            live_nodes=[{"id": "PR_a", "merged": False, **repo("me")},
-                        None,
-                        {"id": "PR_b", "merged": True, **repo("me")}],
-            merged_nodes=[])
-        prs, by_id = common.fetch_pull_requests("t", "me", cached_prs=None,
-                                                gql_fn=g)
+        g = self.fake_gql([{"id": "PR_a", "merged": False, **repo("me")}, None,
+                           {"id": "PR_b", "merged": True, **repo("me")}], merged_nodes=[])
+        prs, by_id = common.fetch_pull_requests("t", "me", cached_prs=None, gql_fn=g)
         self.assertEqual(sorted(by_id), ["PR_a", "PR_b"])
         self.assertEqual(len(prs), 2)
         self.assertEqual(self.merged_calls, 0, "a cold run runs no sweep")
@@ -634,8 +621,7 @@ class FetchPullRequests(unittest.TestCase):
         resolved = {"id": "PR_resolved", "merged": False,
                     **repo("stranger", "flare")}
         g = self.fake_gql(live_nodes=[resolved, None], merged_nodes=[])
-        prs, by_id = common.fetch_pull_requests("t", "me", cached_prs=cached,
-                                                gql_fn=g)
+        prs, by_id = common.fetch_pull_requests("t", "me", cached_prs=cached, gql_fn=g)
         self.assertEqual([node["id"] for node in prs], ["PR_resolved"])
         self.assertEqual(set(by_id), {"PR_resolved"})
         self.assertEqual(self.merged_calls, 1,
@@ -946,10 +932,6 @@ class HttpErrorText(unittest.TestCase):
                          'HTTP 502: body unreadable')
 
 
-def issue_page(*nodes, cursor=None):
-    return {"pageInfo": {"hasNextPage": cursor is not None, "endCursor": cursor}, "nodes": list(nodes)}
-
-
 class FetchIssues(unittest.TestCase):
     def paged_gql(self, pages):
         # Set outside __init__ on purpose: fixture state owned by the fake.
@@ -962,7 +944,7 @@ class FetchIssues(unittest.TestCase):
         return _gql
 
     def test_paging_terminates_on_has_next_page_false(self):
-        pages = [issue_page({"id": "I_1"}, {"id": "I_2"}, cursor="c1"), issue_page({"id": "I_3"})]
+        pages = [node_page({"id": "I_1"}, {"id": "I_2"}, cursor="c1"), node_page({"id": "I_3"})]
         issues = common.fetch_issues("t", "me", gql_fn=self.paged_gql(pages))
         self.assertEqual([i["id"] for i in issues], ["I_1", "I_2", "I_3"])
         self.assertEqual([call["cursor"] for call in self.calls], [None, "c1"],
@@ -974,12 +956,20 @@ class FetchIssues(unittest.TestCase):
         kept = node(1, "2026-12-01T00:00:00Z")
         cached = [node(2, "2026-12-31T09:30:00Z"), kept]
         fresh = [node(3, "2026-12-31T10:00:00Z"), node(2, "2026-12-31T10:05:00Z", "CLOSED")]
-        issues = common.fetch_issues("t", "me", cached, gql_fn=self.paged_gql([issue_page(*fresh)]))
+        issues = common.fetch_issues("t", "me", cached, gql_fn=self.paged_gql([node_page(*fresh)]))
         self.assertEqual([call["since"] for call in self.calls], ["2026-12-31T08:30:00+00:00"])
         self.assertEqual(issues, [fresh[1], kept, fresh[0]])
 
+    def test_a_renamed_repository_is_renamed_in_every_cached_issue(self):
+        def node(number, name, updated="2026-12-01T00:00:00Z", repo_id="R_1"):
+            return {"id": f"I_{number}", "updatedAt": updated, "repository": {"id": repo_id, "nameWithOwner": name}}
+        cached = [node(1, "acme/old"), node(2, "acme/old"), node(3, "acme/other", repo_id="R_2")]
+        fresh = node(2, "acme/new", "2026-12-31T00:00:00Z")
+        issues = common.fetch_issues("t", "me", cached, gql_fn=self.paged_gql([node_page(fresh)]))
+        self.assertEqual(issues, [node(1, "acme/new"), fresh, cached[2]])
+
     def test_cached_issues_without_an_id_or_update_time_are_all_read_again(self):
-        g = self.paged_gql([issue_page({"id": "I_1"})])
+        g = self.paged_gql([node_page({"id": "I_1"})])
         for broken in ({"id": "I_2"}, {"updatedAt": "2026-12-31T09:30:00Z"}):
             with self.subTest(broken=broken):
                 cached = [{"id": "I_3", "updatedAt": "2026-12-31T09:30:00Z"}, broken]
@@ -988,7 +978,7 @@ class FetchIssues(unittest.TestCase):
 
     def test_repages_every_run_without_cached_issues(self):
         # No module state may let a second run skip the fetch.
-        g = self.paged_gql([issue_page({"id": "I_1"})])
+        g = self.paged_gql([node_page({"id": "I_1"})])
         first = common.fetch_issues("t", "me", gql_fn=g)
         second = common.fetch_issues("t", "me", gql_fn=g)
         self.assertEqual(len(self.calls), 2, "second run must hit the API again, not a cache")
@@ -997,7 +987,7 @@ class FetchIssues(unittest.TestCase):
     def test_explicit_limit_raises_instead_of_returning_partial(self):
         # A server that never says hasNextPage: false must not return a
         # partial snapshot when an explicit safety limit is reached.
-        endless = [issue_page({"id": "I"}, cursor=f"c{n}") for n in (1, 2, 3)]
+        endless = [node_page({"id": "I"}, cursor=f"c{n}") for n in (1, 2, 3)]
         with self.assertRaises(common.PaginationLimitError) as raised:
             common.fetch_issues("t", "me", max_pages=3, gql_fn=self.paged_gql(endless))
         self.assertEqual(len(self.calls), 3)
@@ -1007,7 +997,7 @@ class FetchIssues(unittest.TestCase):
     def test_default_pages_past_fifty_until_has_next_page(self):
         # An account past 5,000 authored issues (50 pages of 100) is fetched
         # whole, and the walk still stops at hasNextPage: false.
-        pages = [issue_page({"id": f"I{n}"}, cursor=f"c{n}" if n < 50 else None) for n in range(51)]
+        pages = [node_page({"id": f"I{n}"}, cursor=f"c{n}" if n < 50 else None) for n in range(51)]
         nodes = common.fetch_issues("t", "me", gql_fn=self.paged_gql(pages))
         self.assertEqual([node["id"] for node in nodes], [f"I{n}" for n in range(51)])
 
@@ -1015,7 +1005,7 @@ class FetchIssues(unittest.TestCase):
         missing = {"pageInfo": {"hasNextPage": True, "endCursor": None}, "nodes": []}
         for page, cursors, problem in (
                 (missing, [None], "issues pagination stalled after cursor None: hasNextPage=true but endCursor is missing"),
-                (issue_page(cursor="same"), [None, "same"],
+                (node_page(cursor="same"), [None, "same"],
                  "issues pagination stalled after cursor 'same': endCursor 'same' repeats an earlier cursor")):
             with self.subTest(page=page), self.assertRaises(common.PaginationLimitError) as raised:
                 common.fetch_issues("t", "me", max_pages=None, gql_fn=self.paged_gql([page]))
