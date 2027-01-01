@@ -50,8 +50,8 @@ was. That is fine in both directions.
 - **Ownership matching is exact.** Commit-author email in a third-party repo
   is attacker-controllable, so it is matched by exact set membership. Do not
   reintroduce a substring, prefix, or regex test.
-- **Shared code lives in `src/ghwidgets_common.py`, `src/ghwidgets_cache.py`, and
-  `src/ghwidgets_journal.py`**. Renderers load `src/ghwidgets_common.py` by path and
+- **Shared code lives in `src/ghwidgets_common.py`, `src/ghwidgets_cache.py`,
+  `src/ghwidgets_journal.py`, and `src/ghwidgets_cards.py`**. Renderers load `src/ghwidgets_common.py` by path and
   version-check it via `COMMON_VERSION`. If you change that module's
   interface, bump `COMMON_VERSION` and both scripts' `REQUIRED_COMMON` —
   `tests/test_common.py` fails if they drift apart.
