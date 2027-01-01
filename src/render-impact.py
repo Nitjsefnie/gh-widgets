@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """gh-widgets: render the self-hosted "External Impact" SVG."""
 import argparse
+import functools
 import importlib.util
 import math
 import os
@@ -27,7 +28,7 @@ def _load_sibling(name, remedy):
 common = _load_sibling("ghwidgets_common.py", "install.sh copies both; a partial copy is not usable")
 
 # GH_TOKEN needs `public_repo`; `read:user` is not needed since identity comes from login, databaseId and orgs.
-REQUIRED_COMMON = 22
+REQUIRED_COMMON = 23
 common.check_version(REQUIRED_COMMON)
 
 CACHE_VERSION = 1
@@ -43,9 +44,7 @@ THEMES = common.THEMES
 gql = common.gql
 save_cache = common.save_cache
 fmt_short = common.fmt_short
-atomic_write_text = common.atomic_write_text
 base_card = common.base_card
-stamp_cache_notice = common.stamp_cache_notice
 
 
 def metric_knobs():
@@ -374,8 +373,8 @@ def loc_table(ourloc, knobs):
 CARD_W = 520
 
 
-def render_section(C, y, title, rows, accent, top_n=TOP_N):
-    parts = [f'<text x="20" y="{y}" fill="{accent}" font-size="11" '
+def render_section(C, y, title, rows, accent, top_n=TOP_N, narrow=False):
+    parts = [f'<text x="20" y="{y}" fill="{accent}" font-size="{12 if narrow else 11}" '
              f'font-weight="600">{title}</text>']
     table_rows = [common.TableRow(
         row.repo, row.score, (fmt_short(row.ours), fmt_short(row.total), f'{common.fmt_sig(row.share)}%'))
@@ -384,38 +383,37 @@ def render_section(C, y, title, rows, accent, top_n=TOP_N):
         C, y + 16, table_rows,
         [(290, 'mine', C['cyan']), (340, 'total', C['dim']), (415, 'share', C['gold'])],
         score_label='impact score', accent=accent, empty='no external contributions yet',
-        top_n=top_n, relative=True)
+        top_n=top_n, relative=True, narrow=narrow)
     return parts + table, y
 
 
-def render_impact(C, pr_rows, issue_rows, loc_rows, top_n=TOP_N):
+def render_impact(C, pr_rows, issue_rows, loc_rows, top_n=TOP_N, narrow=False):  # pylint: disable=too-many-locals
     y = 88
-    body = f"""
-  <text x="20" y="34" fill="{C['gold']}" font-size="14" font-weight="600">external impact</text>
-  <text x="20" y="52" fill="{C['dim']}" font-size="11">contribution to repos outside my own account and orgs</text>
-  <line x1="20" y1="64" x2="{CARD_W - 20}" y2="64" stroke="{C['border']}"/>"""
+    w, small = common.NARROW if narrow else (CARD_W, 11)
+    body = common.card_header(C, w, small, C['gold'], "external impact",
+                              ("" if narrow else "contribution ") + "to repos outside my own account and orgs")
     for i, (title, rows, accent) in enumerate((
             ("Pull Requests", pr_rows, C["blue"]),
             ("Issues", issue_rows, C["green"]),
             ("Live Code", loc_rows, C["purple"]))):
-        parts, y = render_section(C, y, title, rows, accent, top_n)
+        parts, y = render_section(C, y, title, rows, accent, top_n, narrow)
         body += "\n  " + "\n  ".join(parts)
         if i < 2:
             y += 12
-            body += (f'\n  <line x1="20" y1="{y}" x2="{CARD_W - 20}" y2="{y}" '
+            body += (f'\n  <line x1="20" y1="{y}" x2="{w - 20}" y2="{y}" '
                      f'stroke="{C["border"]}"/>')
             y += 24
     shown_repos = {row.repo for section in (pr_rows, issue_rows, loc_rows)
                    for row in section[:top_n]}
     if not shown_repos:
-        return base_card(C, CARD_W, y + 10, body, card="impact", title="External impact",
+        return base_card(C, w, y + 10, body, card="impact", title="External impact",
                          desc="No external contributions to show.")
     if not loc_rows[:top_n]:
         return base_card(
-            C, CARD_W, y + 10, body, card="impact", title="External impact",
+            C, w, y + 10, body, card="impact", title="External impact",
             desc=f"Shown external repos: {len(shown_repos)}. No live-code rows.")
     return base_card(
-        C, CARD_W, y + 10, body, card="impact", title="External impact",
+        C, w, y + 10, body, card="impact", title="External impact",
         desc=(f"Shown external repos: {len(shown_repos)}. Top live-code repo "
               f"{loc_rows[0].repo}: {loc_rows[0].ours:,} of "
               f"{loc_rows[0].total:,} lines ({loc_rows[0].share:.1f}%)."))
@@ -532,10 +530,8 @@ def write_card(C, out, prs, issues, totals, ourloc, insiders, stale,
     loc_rows = loc_table(ourloc, knobs)
 
     with timed_phase("render_svg"):
-        svg = render_impact(C, pr_rows, issue_rows, loc_rows, top_n)
-        if stale:
-            svg = stamp_cache_notice(C, svg, stale)
-        atomic_write_text(out / "impact.svg", svg)
+        draw = functools.partial(render_impact, C, pr_rows, issue_rows, loc_rows, top_n)
+        common.write_cards(C, out, common.both_widths("impact", draw), stale)
     return pr_rows, issue_rows, loc_rows
 
 

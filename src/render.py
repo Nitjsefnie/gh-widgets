@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Render self-hosted GitHub stat SVGs (stdlib only, Python 3.9+)."""
 import argparse
+import functools
 import importlib.util
-import itertools
 import math
 import os
 import sys
-import unicodedata
 import urllib.error
 from calendar import monthrange
 from collections import namedtuple
@@ -36,7 +35,7 @@ common = _load_common()
 
 # A mismatch means one file was copied without the other; fail here rather
 # than render wrong numbers from a stale module.
-REQUIRED_COMMON = 22
+REQUIRED_COMMON = 23
 common.check_version(REQUIRED_COMMON)
 
 # Re-exported; call sites resolve them through module globals so tests can patch `gql`.
@@ -434,20 +433,16 @@ def aggregate_languages(repos):
                   key=lambda x: -x[1])
 
 
-def shorten(text, columns):
-    # A wide (CJK, emoji) character takes two columns of the monospace font.
-    ends = list(itertools.accumulate(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in text))
-    return text if not ends or ends[-1] <= columns else text[:sum(end < columns for end in ends)].rstrip() + "…"
-
-
 def render_stats(C, user, total_repos, total_stars, total_forks,
-                 year_contribs, orgs_counted=False):
+                 year_contribs, orgs_counted=False, narrow=False):
+    w, small = common.NARROW if narrow else (420, 11)
     full_name = user.get("name") or user["login"]
-    name = shorten(full_name, 39)
+    name = common.shorten(full_name, int((w - 40) / 9.6))
+    login = common.shorten(user["login"], 25) if narrow else user["login"]
     body = f"""
   <text x="20" y="34" fill="{C['blue']}" font-size="16" font-weight="600">{xml_escape(name)}</text>
-  <text x="20" y="52" fill="{C['dim']}" font-size="11">@{xml_escape(user['login'])} · github stats</text>
-  <line x1="20" y1="64" x2="400" y2="64" stroke="{C['border']}"/>
+  <text x="20" y="52" fill="{C['dim']}" font-size="{small}">@{xml_escape(login)} · github stats</text>
+  <line x1="20" y1="64" x2="{w - 20}" y2="64" stroke="{C['border']}"/>
   <g font-size="13">
     <text x="20"  y="92"  fill="{C['dim']}">followers</text>
     <text x="200" y="92"  fill="{C['gold']}" font-weight="500">{fmt_short(user['followers']['totalCount'])}</text>
@@ -468,68 +463,51 @@ def render_stats(C, user, total_repos, total_stars, total_forks,
         desc += " Followers count the account only; organization followers are not included."
     if name != full_name:
         desc = f"{full_name}. {desc}"
-    return base_card(C, 420, 203, body, card="stats", title="GitHub stats", desc=desc)
+    return base_card(C, w, 203, body, card="stats", title="GitHub stats", desc=desc)
 
 
-def render_streak(C, current, longest, total):
-    col_centers = (84, 210, 336)
-    sep_xs = (147, 273)
+def big_figures(C, w, y, divider, figures):
+    # The dividers end above the label row so a wide label ("maintainer-accepted") never crosses one.
+    step, size, small = (102, 28, 12) if w == common.NARROW[0] else (126, 36, 11)
+    parts = []
+    for x, (label, value, color) in zip((w // 2 - step, w // 2, w // 2 + step), figures):
+        parts.append(f"""
+    <text x="{x}" y="{y}" text-anchor="middle" fill="{color}" font-size="{size}" font-weight="600">{fmt_short(value)}</text>
+    <text x="{x}" y="{y + 26}" text-anchor="middle" fill="{C['dim']}" font-size="{small}">{label}</text>""")
+    for x in ((w - step) // 2, (w + step) // 2):
+        parts.append(f"""
+  <line x1="{x}" y1="{divider[0]}" x2="{x}" y2="{divider[1]}" stroke="{C['border']}"/>""")
+    return "".join(parts)
 
-    def big(x_center, label, value, color):
-        return f"""
-    <text x="{x_center}" y="112" text-anchor="middle" fill="{color}" font-size="36" font-weight="600">{value}</text>
-    <text x="{x_center}" y="138" text-anchor="middle" fill="{C['dim']}" font-size="11">{label}</text>"""
 
-    body = f"""
-  <text x="20" y="34" fill="{C['purple']}" font-size="14" font-weight="600">contribution streak</text>
-  <text x="20" y="52" fill="{C['dim']}" font-size="11">rolling 365 days</text>
-  <line x1="20" y1="64" x2="400" y2="64" stroke="{C['border']}"/>
-  {big(col_centers[0], 'current', fmt_short(current), C['green'])}
-  {big(col_centers[1], 'longest', fmt_short(longest), C['pink'])}
-  {big(col_centers[2], 'total',   fmt_short(total),   C['cyan'])}
-  <line x1="{sep_xs[0]}" y1="90" x2="{sep_xs[0]}" y2="135" stroke="{C['border']}"/>
-  <line x1="{sep_xs[1]}" y1="90" x2="{sep_xs[1]}" y2="135" stroke="{C['border']}"/>"""
+def render_streak(C, current, longest, total, narrow=False):
+    w, small = common.NARROW if narrow else (420, 11)
+    body = common.card_header(C, w, small, C['purple'], "contribution streak", "rolling 365 days") + big_figures(
+        C, w, 112, (90, 135), (("current", current, C['green']), ("longest", longest, C['pink']), ("total", total, C['cyan'])))
     desc = (f"Current streak: {current} days; longest streak: {longest} days; "
             f"total contributions: {total:,}.")
-    return base_card(C, 420, 170, body, card="streak", title="Contribution streak", desc=desc)
+    return base_card(C, w, 170, body, card="streak", title="Contribution streak", desc=desc)
 
 
-def render_external(C, pr_opened, pr_merged, pr_repos, iss_opened, iss_accepted, iss_repos):
-    col_centers = (84, 210, 336)
-    sep_xs = (147, 273)
+def render_external(C, pr_opened, pr_merged, pr_repos, iss_opened, iss_accepted, iss_repos, narrow=False):  # pylint: disable=too-many-locals
+    w, small = common.NARROW if narrow else (420, 11)
     merge_rate = f"{common.fmt_sig(pr_merged / pr_opened * 100)}% merged" if pr_opened else "no external PRs yet"
     accept_rate = (f"{common.fmt_sig(iss_accepted / iss_opened * 100)}% maintainer-accepted"
                    if iss_opened else "no external issues yet")
-    footer = f"{merge_rate}  ·  {accept_rate}"
-
-    def big(x_center, label, value, color, vy):
-        return f"""
-    <text x="{x_center}" y="{vy}" text-anchor="middle" fill="{color}" font-size="36" font-weight="600">{value}</text>
-    <text x="{x_center}" y="{vy + 26}" text-anchor="middle" fill="{C['dim']}" font-size="11">{label}</text>"""
-
-    def seps(y1, y2):
-        # Ends above the label row so a wide label ("maintainer-accepted") never crosses a divider.
-        return f"""
-  <line x1="{sep_xs[0]}" y1="{y1}" x2="{sep_xs[0]}" y2="{y2}" stroke="{C['border']}"/>
-  <line x1="{sep_xs[1]}" y1="{y1}" x2="{sep_xs[1]}" y2="{y2}" stroke="{C['border']}"/>"""
-
-    body = f"""
-  <text x="20" y="34" fill="{C['gold']}" font-size="14" font-weight="600">external contributions</text>
-  <text x="20" y="52" fill="{C['dim']}" font-size="11">to repos outside my own account and orgs</text>
-  <line x1="20" y1="64" x2="400" y2="64" stroke="{C['border']}"/>
-  <text x="20" y="86" fill="{C['dim']}" font-size="11" font-weight="600">pull requests</text>
-  {big(col_centers[0], 'opened', fmt_short(pr_opened), C['blue'], 124)}
-  {big(col_centers[1], 'merged', fmt_short(pr_merged), C['green'], 124)}
-  {big(col_centers[2], 'repos', fmt_short(pr_repos), C['purple'], 124)}
-  {seps(98, 136)}
-  <text x="20" y="182" fill="{C['dim']}" font-size="11" font-weight="600">issues</text>
-  {big(col_centers[0], 'opened', fmt_short(iss_opened), C['blue'], 220)}
-  {big(col_centers[1], 'maintainer-accepted', fmt_short(iss_accepted), C['green'], 220)}
-  {big(col_centers[2], 'repos', fmt_short(iss_repos), C['purple'], 220)}
-  {seps(194, 232)}
-  <line x1="20" y1="262" x2="400" y2="262" stroke="{C['border']}"/>
-  <text x="210" y="282" text-anchor="middle" fill="{C['dim']}" font-size="11">{footer}</text>"""
-    return base_card(C, 420, 298, body, card="external",
+    footer = (merge_rate, accept_rate) if narrow else (f"{merge_rate}  ·  {accept_rate}",)
+    body = common.card_header(C, w, small, C['gold'], "external contributions", "to repos outside my own account and orgs")
+    for y, title, figures in (
+            (86, "pull requests", (("opened", pr_opened, C['blue']), ("merged", pr_merged, C['green']), ("repos", pr_repos, C['purple']))),
+            (182, "issues", (("opened", iss_opened, C['blue']), ("maintainer-accepted", iss_accepted, C['green']), ("repos", iss_repos, C['purple'])))):
+        body += f"""
+  <text x="20" y="{y}" fill="{C['dim']}" font-size="{small}" font-weight="600">{title}</text>"""
+        body += big_figures(C, w, y + 38, (y + 12, y + 50), figures)
+    body += f"""
+  <line x1="20" y1="262" x2="{w - 20}" y2="262" stroke="{C['border']}"/>"""
+    for y, line in zip((282, 298), footer):
+        body += f"""
+  <text x="{w // 2}" y="{y}" text-anchor="middle" fill="{C['dim']}" font-size="{small}">{line}</text>"""
+    return base_card(C, w, 314 if narrow else 298, body, card="external",
                      title="External contributions",
                      desc=(f"Pull requests: {pr_opened} opened, "
                            f"{pr_merged} merged, {pr_repos} repos "
@@ -544,12 +522,14 @@ def language_rgb(color):
             for c in channels]
 
 
+@functools.cache
 def language_contrast(first, second):
     values = [sum(c * w for c, w in zip(language_rgb(color), (.2126, .7152, .0722)))
               for color in (first, second)]
     return (max(values) + .05) / (min(values) + .05)
 
 
+@functools.cache
 def language_lab(color):
     r, g, b = language_rgb(color)
     xyz = ((.4124564*r + .3575761*g + .1804375*b) / .95047,
@@ -603,14 +583,14 @@ def language_colors(C, top):
     return result
 
 
-def language_legend(C, top):
+def language_legend(C, top, w=420, small=11):
     legend = []
     ly = 124
     for name, _, pct, color in top:
         legend.append(
             f'<rect x="20" y="{ly-9}" width="9" height="9" fill="{xml_color(color)}"/>'
             f'<text x="34" y="{ly}" fill="{C["fg"]}" font-size="12">{xml_escape(name)}</text>'
-            f'<text x="400" y="{ly}" text-anchor="end" fill="{C["dim"]}" font-size="11">{common.fmt_sig(pct)}%</text>'
+            f'<text x="{w - 20}" y="{ly}" text-anchor="end" fill="{C["dim"]}" font-size="{small}">{common.fmt_sig(pct)}%</text>'
         )
         ly += 18
     return "".join(legend)
@@ -624,9 +604,10 @@ def language_bar_widths(top, width):
             for pct, color in positive]
 
 
-def render_languages(C, langs):
+def render_languages(C, langs, narrow=False):  # pylint: disable=too-many-locals
+    w, small = common.NARROW if narrow else (420, 11)
     top = language_colors(C, langs[:5])
-    bar_x, bar_w, y = 20, 380, 88
+    bar_x, bar_w, y = 20, w - 40, 88
     rects = []
     rect_x = bar_x
     segments = []
@@ -642,13 +623,9 @@ def render_languages(C, langs):
         rects.append(f'<rect x="{right[0] - seg/2:.3f}" y="{y}" width="{seg:.3f}" height="10" fill="{C["bg"]}"/>')
     chart = f"""<rect x="{bar_x}" y="{y}" width="{bar_w}" height="10" rx="2" fill="{C['border']}"/>
   {''.join(rects)}
-  {language_legend(C, top)}""" if top else f'<text x="20" y="{y}" fill="{C["dim"]}" font-size="11">no language data yet</text>'
-    body = f"""
-  <text x="20" y="34" fill="{C['cyan']}" font-size="14" font-weight="600">top languages</text>
-  <text x="20" y="52" fill="{C['dim']}" font-size="11">by bytes of code, public repos</text>
-  <line x1="20" y1="64" x2="400" y2="64" stroke="{C['border']}"/>
-  {chart}"""
-    return base_card(C, 420, 140 + 18 * len(top) if top else 108, body, card="languages",
+  {language_legend(C, top, w, small)}""" if top else f'<text x="20" y="{y}" fill="{C["dim"]}" font-size="{small}">no language data yet</text>'
+    body = common.card_header(C, w, small, C['cyan'], "top languages", "by bytes of code, public repos") + f"\n  {chart}"
+    return base_card(C, w, 140 + 18 * len(top) if top else 108, body, card="languages",
                      title="Top languages",
                      desc=(f"Top language: {top[0][0]} "
                            f"({top[0][2]:.1f}% of code bytes)."
@@ -780,12 +757,12 @@ def build_svgs(C, user, prs, issues):
     langs = aggregate_languages(user["repositories"]["nodes"])
     ext = external_counts(user, prs, issues)
     svgs = {
-        "stats.svg": render_stats(
-            C, user, total_repos, total_stars, total_forks, year_contribs,
-            bool(extra_org_stats.get("orgs"))),
-        "streak.svg": render_streak(C, current, longest, year_contribs),
-        "languages.svg": render_languages(C, langs),
-        "external.svg": render_external(C, *ext),
+        **common.both_widths("stats", functools.partial(
+            render_stats, C, user, total_repos, total_stars, total_forks, year_contribs,
+            bool(extra_org_stats.get("orgs")))),
+        **common.both_widths("streak", functools.partial(render_streak, C, current, longest, year_contribs)),
+        **common.both_widths("languages", functools.partial(render_languages, C, langs)),
+        **common.both_widths("external", functools.partial(render_external, C, *ext)),
     }
     return svgs, (total_stars, total_forks, year_contribs, current, longest, ext)
 
@@ -793,10 +770,7 @@ def build_svgs(C, user, prs, issues):
 def write_cards(C, out, user, prs, issues, fallback):
     svgs, (total_stars, total_forks, year_contribs, current, longest, ext) = \
         build_svgs(C, user, prs, issues)
-    for name, svg in svgs.items():
-        if fallback:
-            svg = stamp_cache_notice(C, svg, fallback.fetched_at)
-        atomic_write_text(out / name, svg)
+    common.write_cards(C, out, svgs, fallback.fetched_at if fallback else None)
     atomic_write_text(
         out / "last-updated.txt",
         (fallback.fetched_at if fallback

@@ -4,14 +4,14 @@ Self-hosted alternative to `github-readme-stats` and friends. Renders seven
 profile SVGs and repository star-history SVGs on a cron — no JavaScript,
 no third-party service, no flakiness.
 
-<img src="https://nitjsefni.eu/widgets/stats.svg" width="720" alt="Followers: 14; public repositories: 11; stars received: 26; forks received: 5; contributions in the last year: 36,700." /><br/>
-<img src="https://nitjsefni.eu/widgets/streak.svg" width="720" alt="Current streak: 95 days; longest streak: 95 days; total contributions: 36,700." /><br/>
-<img src="https://nitjsefni.eu/widgets/languages.svg" width="720" alt="Top language: TypeScript (48.3% of code bytes)." /><br/>
-<img src="https://nitjsefni.eu/widgets/external.svg" width="720" alt="Pull requests: 533 opened, 456 merged, 81 repos (86% merged); issues: 204 opened, 166 maintainer-accepted, 62 repos (81% maintainer-accepted)." /><br/>
-<img src="https://nitjsefni.eu/widgets/impact.svg" width="720" alt="Shown external repos: 10. Top live-code repo bamdadd/multicam-sim: 7,582 of 34,205 lines (22.2%)." /><br/>
-<img src="https://nitjsefni.eu/widgets/responsiveness.svg" width="720" alt="Measured external PRs: 275 across 10 shown repos; median per-repo average wait: 5.3 h." /><br/>
-<img src="https://nitjsefni.eu/widgets/popularity.svg" width="720" alt="Repository popularity: top five owned repositories, scored relative to the leader on a 0–10 scale." /><br/>
-<img src="https://nitjsefni.eu/widgets/stars-nitjsefnie-overflow.svg" width="720" alt="Star history of Nitjsefnie/Overflow: 39 stars." /><br/>
+<picture><source media="(max-width: 600px)" srcset="https://nitjsefni.eu/widgets/stats-narrow.svg"><img src="https://nitjsefni.eu/widgets/stats.svg" width="720" alt="Followers: 14; public repositories: 11; stars received: 26; forks received: 5; contributions in the last year: 36,700." /></picture><br/>
+<picture><source media="(max-width: 600px)" srcset="https://nitjsefni.eu/widgets/streak-narrow.svg"><img src="https://nitjsefni.eu/widgets/streak.svg" width="720" alt="Current streak: 95 days; longest streak: 95 days; total contributions: 36,700." /></picture><br/>
+<picture><source media="(max-width: 600px)" srcset="https://nitjsefni.eu/widgets/languages-narrow.svg"><img src="https://nitjsefni.eu/widgets/languages.svg" width="720" alt="Top language: TypeScript (48.3% of code bytes)." /></picture><br/>
+<picture><source media="(max-width: 600px)" srcset="https://nitjsefni.eu/widgets/external-narrow.svg"><img src="https://nitjsefni.eu/widgets/external.svg" width="720" alt="Pull requests: 533 opened, 456 merged, 81 repos (86% merged); issues: 204 opened, 166 maintainer-accepted, 62 repos (81% maintainer-accepted)." /></picture><br/>
+<picture><source media="(max-width: 600px)" srcset="https://nitjsefni.eu/widgets/impact-narrow.svg"><img src="https://nitjsefni.eu/widgets/impact.svg" width="720" alt="Shown external repos: 10. Top live-code repo bamdadd/multicam-sim: 7,582 of 34,205 lines (22.2%)." /></picture><br/>
+<picture><source media="(max-width: 600px)" srcset="https://nitjsefni.eu/widgets/responsiveness-narrow.svg"><img src="https://nitjsefni.eu/widgets/responsiveness.svg" width="720" alt="Measured external PRs: 275 across 10 shown repos; median per-repo average wait: 5.3 h." /></picture><br/>
+<picture><source media="(max-width: 600px)" srcset="https://nitjsefni.eu/widgets/popularity-narrow.svg"><img src="https://nitjsefni.eu/widgets/popularity.svg" width="720" alt="Repository popularity: top five owned repositories, scored relative to the leader on a 0–10 scale." /></picture><br/>
+<picture><source media="(max-width: 600px)" srcset="https://nitjsefni.eu/widgets/stars-nitjsefnie-overflow-narrow.svg"><img src="https://nitjsefni.eu/widgets/stars-nitjsefnie-overflow.svg" width="720" alt="Star history of Nitjsefnie/Overflow: 39 stars." /></picture><br/>
 
 ## Why
 
@@ -58,7 +58,7 @@ sudoedit /etc/systemd/system/gh-widgets.service   # set GH_WIDGETS_GH_USER, GH_W
 sudo systemctl daemon-reload
 sudo systemctl enable --now gh-widgets.timer
 
-# verify: the seven SVGs of the Embedding section
+# verify: the seven SVGs of the Embedding section, each with its -narrow.svg
 sudo systemctl start gh-widgets.service
 ls -la /var/www/example.com/widgets/
 ```
@@ -256,7 +256,7 @@ GH_WIDGETS_GH_USER=octocat GH_WIDGETS_GH_TOKEN_FILE=/etc/gh-widget.token GH_WIDG
 ```
 
 To see cards without a token, render the offline fixture that the benchmark
-uses. It writes six of them (all but `popularity.svg`) for an invented account
+uses. It writes six of them in both widths (all but `popularity.svg`) for an invented account
 under `/tmp/ghw-demo/work/outputs/head-1/`:
 
 ```sh
@@ -424,6 +424,20 @@ Adding a new theme is ~12 lines — just add a dict to `THEMES` in `src/ghwidget
 <img src="https://your-domain/widgets/popularity.svg" width="720" alt="Repository popularity" />
 ```
 
+Each card is also written 340 units wide as `<name>-narrow.svg`, with no text
+under 12 units. A phone shows a README image about 330 px wide, where the
+smallest text of the wide cards is 6 to 9 px high and that of the narrow ones
+11.6 px. Offer it to narrow screens with a `<picture>`:
+
+```html
+<picture>
+  <source media="(max-width: 600px)" srcset="https://your-domain/widgets/impact-narrow.svg">
+  <img src="https://your-domain/widgets/impact.svg" width="720" alt="External impact">
+</picture>
+```
+
+Put one card in a row: two beside each other halve the text again.
+
 Works in GitHub READMEs (it goes through GitHub's camo proxy — note camo
 caches images for ~10 minutes, so README updates lag by that much).
 ## Repository star history (`src/render-stars.py`)
@@ -441,7 +455,8 @@ GH_WIDGETS_GH_STAR_REPOS=Nitjsefnie/Overflow GH_WIDGETS_GH_TOKEN_FILE=/etc/gh-wi
 
 `--repos` overrides the comma-separated `GH_WIDGETS_GH_STAR_REPOS` list. Names are
 deduplicated case-insensitively, and each repository writes a lowercase
-`stars-<owner>-<repo>.svg` (for Overflow, `stars-nitjsefnie-overflow.svg`).
+`stars-<owner>-<repo>.svg` (for Overflow, `stars-nitjsefnie-overflow.svg`)
+and its `-narrow.svg`.
 A list whose names would produce the same filename is rejected.
 GitHub's canonical `nameWithOwner` casing is used for the card's subtitle,
 title, and description and retained in the cache. Older cache entries without

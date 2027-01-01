@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Render cumulative star history for public repositories (stdlib only)."""
 import argparse
+import functools
 import importlib.util
 import os
 import re
@@ -23,7 +24,7 @@ def _load_common():
 
 
 common = _load_common()
-REQUIRED_COMMON = 22
+REQUIRED_COMMON = 23
 common.check_version(REQUIRED_COMMON)
 THEMES = common.THEMES
 gql = common.gql
@@ -101,7 +102,9 @@ def fetch_stars(token, repo):
 
 
 # pylint: disable=too-many-locals
-def render_stars(C, repo, history, now=None):
+def render_stars(C, repo, history, now=None, narrow=False):
+    w, small = common.NARROW if narrow else (520, 11)
+    smallest = 12 if narrow else 10
     repo = history.get('nameWithOwner', repo)
     now = now or datetime.now(timezone.utc)
     dates = sorted(min(parse_ts(s), now) for s in history['starred_at'])
@@ -109,41 +112,42 @@ def render_stars(C, repo, history, now=None):
     span = max((now - start).total_seconds(), 1.0)
     total = history['total']
     ceiling = max(total, 1)
-    left, right, top, bottom = 52, 500, 82, 224
+    left, right, top, bottom = 52, w - 20, 82, 224
     path = [f'M {left:.2f} {bottom:.2f}']
     for count, date in enumerate(dates, 1):
         x = left + (date - start).total_seconds() / span * (right - left)
         y = bottom - count / ceiling * (bottom - top)
         path.append(f'H {x:.2f} V {y:.2f}')
     path.append(f'H {right:.2f}')
-    display_repo = repo if len(repo) <= 68 else repo[:65] + '...'
+    display_repo = common.shorten(repo, 41) if narrow else repo if len(repo) <= 68 else repo[:65] + '...'
     parts = [
         f'<text x="20" y="34" fill="{C["gold"]}" font-size="14" font-weight="600">star history</text>',
-        f'<text x="500" y="34" text-anchor="end" fill="{C["cyan"]}" font-size="14">{common.fmt_short(total)} stars</text>',
-        f'<text x="20" y="52" fill="{C["dim"]}" font-size="11">{common.xml_escape(display_repo)}</text>',
-        f'<line x1="20" y1="64" x2="500" y2="64" stroke="{C["border"]}"/>',
+        f'<text x="{right}" y="34" text-anchor="end" fill="{C["cyan"]}" font-size="14">{common.fmt_short(total)} stars</text>',
+        f'<text x="20" y="52" fill="{C["dim"]}" font-size="{small}">{common.xml_escape(display_repo)}</text>',
+        f'<line x1="20" y1="64" x2="{right}" y2="64" stroke="{C["border"]}"/>',
     ]
     for count in sorted({0, total // 2, total}):
         y = bottom - count / ceiling * (bottom - top)
         parts.append(
             f'<line x1="{left}" y1="{y:.2f}" x2="{right}" y2="{y:.2f}" stroke="{C["border"]}"/>'
-            f'<text x="44" y="{y + 4:.2f}" text-anchor="end" fill="{C["dim"]}" font-size="10">{common.fmt_short(count)}</text>')
+            f'<text x="44" y="{y + 4:.2f}" text-anchor="end" fill="{C["dim"]}" font-size="{smallest}">{common.fmt_short(count)}</text>')
     parts.append(f'<path d="{" ".join(path)}" fill="none" stroke="{C["green"]}" stroke-width="2"/>')
     if not dates:
         empty = 'GitHub lists none of these stargazers' if total else 'no stars yet'
-        parts.append(f'<text x="276" y="150" text-anchor="middle" fill="{C["dim"]}" font-size="11">{empty}</text>')
+        parts.append(f'<text x="{(left + right) // 2}" y="150" text-anchor="middle" fill="{C["dim"]}" font-size="{small}">{empty}</text>')
     note = 'current stargazers only'
     if len(dates) == MAX_STARS < total:
         note += '; first 40,000 shown (GitHub cap)'
     parts.extend([
-        f'<text x="{left}" y="244" fill="{C["dim"]}" font-size="10">{start:%Y-%m-%d}</text>',
-        f'<text x="{right}" y="244" text-anchor="end" fill="{C["dim"]}" font-size="10">{now:%Y-%m-%d}</text>',
-        f'<text x="20" y="262" fill="{C["dim"]}" font-size="10">{note}</text>',
+        f'<text x="{left}" y="244" fill="{C["dim"]}" font-size="{smallest}">{start:%Y-%m-%d}</text>',
+        f'<text x="{right}" y="244" text-anchor="end" fill="{C["dim"]}" font-size="{smallest}">{now:%Y-%m-%d}</text>',
+        *(f'<text x="20" y="{262 + 16 * i}" fill="{C["dim"]}" font-size="{smallest}">{line}</text>'
+          for i, line in enumerate(note.split('; ') if narrow else [note])),
     ])
     desc = (f'{repo}: {total:,} current stars. Cumulative stars from '
             f'{start:%Y-%m-%d} to {now:%Y-%m-%d}; {note}. '
             'Users who un-starred are absent.')
-    return common.base_card(C, 520, 288, '\n  '.join(parts), card='stars',
+    return common.base_card(C, w, 288, '\n  '.join(parts), card='stars',
                             title=f'Star history for {repo}', desc=desc)
 
 
@@ -189,7 +193,8 @@ def parse_args():
     for repo in repos:
         configured_names.setdefault(repo.lower(), repo)
     args.repos = list(configured_names.values())
-    if len({repo.lower().replace('/', '-') for repo in args.repos}) != len(args.repos):
+    stems = {repo.lower().replace('/', '-') for repo in args.repos}
+    if len(stems | {stem + '-narrow' for stem in stems}) != 2 * len(args.repos):
         p.error('configured repositories produce colliding SVG filenames')
     token = args.token
     if not token and args.token_file:
@@ -214,14 +219,13 @@ def main():
         with common.timing.track('phase', 'load_inputs'):
             history, fallback = load_inputs(args.cache_file, token, repo)
         with common.timing.track('phase', 'render_svg'):
-            svg = render_stars(C, repo, history)
+            stem = 'stars-' + repo.lower().replace('/', '-')
+            svgs = common.both_widths(stem, functools.partial(render_stars, C, repo, history))
         if fallback:
             print(f'fetch failed at {fallback.phase}: {fallback.message}; '
                   f'rendering {repo} from cache (fetched_at={fallback.fetched_at})')
-            svg = common.stamp_cache_notice(C, svg, fallback.fetched_at)
-        path = out / ('stars-' + repo.lower().replace('/', '-') + '.svg')
-        common.atomic_write_text(path, svg)
-        print(f'wrote {path} ({history["total"]} stars)')
+        common.write_cards(C, out, svgs, fallback.fetched_at if fallback else None)
+        print(f'wrote {out / (stem + ".svg")} ({history["total"]} stars)')
 
 
 if __name__ == '__main__':

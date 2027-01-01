@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Render public owned-repository popularity from fresh git history and REST data."""
 import argparse
+import functools
 import http.client
 import importlib.util
 import json
@@ -31,7 +32,7 @@ def _load_common():
 common = _load_common()
 # Alias kept so tests can patch the clock.
 time = common.time
-REQUIRED_COMMON = 22
+REQUIRED_COMMON = 23
 common.check_version(REQUIRED_COMMON)
 THEMES = common.THEMES
 API = 'https://api.github.com'
@@ -214,13 +215,11 @@ def rank_repositories(scores):
             for name, raw, stars, forks, views, clones in ranked]
 
 
-def render_popularity(C, user, scores):
+def render_popularity(C, user, scores, narrow=False):
+    w, small = common.NARROW if narrow else (520, 11)
     login = user['login']
     rows = rank_repositories(scores)
-    body = f"""
-  <text x="20" y="34" fill="{C['gold']}" font-size="14" font-weight="600">repo popularity</text>
-  <text x="20" y="52" fill="{C['dim']}" font-size="11">popularity of my public repositories</text>
-  <line x1="20" y1="64" x2="500" y2="64" stroke="{C['border']}"/>"""
+    body = common.card_header(C, w, small, C['gold'], 'repo popularity', 'popularity of my public repositories')
     table_rows = [common.TableRow(name, score,
                                   (common.fmt_short(stars), common.fmt_short(views),
                                    common.fmt_short(clones), common.fmt_short(forks)))
@@ -228,12 +227,12 @@ def render_popularity(C, user, scores):
     parts, y = common.render_score_table(
         C, 88, table_rows,
         [(285, 'stars', C['cyan']), (330, 'views', C['dim']), (382, 'cloners', C['purple']), (425, 'forks', C['gold'])],
-        score_label='popularity', accent=C['green'], empty='no public repositories')
+        score_label='popularity', accent=C['green'], empty='no public repositories', narrow=narrow)
     body += "\n  " + "\n  ".join(parts)
     summary = '; '.join(f'{name}: {score:.2f}' for name, score, *_ in rows) or 'no public repositories'
     desc = (f'Top repositories for {login}. {summary}. '
             'Scores relative to the leader; traffic covers the last 14 days.')
-    return common.base_card(C, 520, y + 10, body, card='popularity',
+    return common.base_card(C, w, y + 10, body, card='popularity',
                             title=f'Repository popularity for {login}', desc=desc)
 
 
@@ -266,12 +265,11 @@ def main():
         print(f'rest-cache: requests={store.requests} '
               f'not-modified={store.not_modified}', flush=True)
     with common.timing.track('phase', 'render_svg'):
-        svg = render_popularity(THEMES[args.theme], user, scores)
+        svgs = common.both_widths('popularity', functools.partial(render_popularity, THEMES[args.theme], user, scores))
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    path = out / 'popularity.svg'
-    common.atomic_write_text(path, svg)
-    print(f'wrote {path} ({len(scores)} repositories)')
+    common.write_cards(THEMES[args.theme], out, svgs)
+    print(f'wrote {out / "popularity.svg"} ({len(scores)} repositories)')
 
 
 if __name__ == '__main__':
