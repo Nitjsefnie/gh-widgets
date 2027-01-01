@@ -133,8 +133,7 @@ class UnitSchedule(unittest.TestCase):
                 with self.subTest(unit=unit, failed=failed):
                     delays = dict.fromkeys(STEPS, 0.02)
                     delays['popularity'] = 0 if failed == 'popularity' else 0.25
-                    result, files = run_unit(
-                        unit, fail=failed, delays=delays)
+                    result, files = run_unit(unit, fail=failed, delays=delays)
                     skipped = set(STEPS[index + 1:5]) if index < 5 else set()
                     started = set(STEPS) - skipped
                     self.assertNotEqual(result.returncode, 0)

@@ -490,12 +490,10 @@ class FetchPullRequests(unittest.TestCase):
                 nodes = []
             return {"user": {"pullRequests": node_page(*nodes)}}
 
-        _prs, by_id = common.fetch_pull_requests(
-            "t", "me", cached_prs=cached, gql_fn=gql_fn)
+        _prs, by_id = common.fetch_pull_requests("t", "me", cached_prs=cached, gql_fn=gql_fn)
 
-        self.assertEqual(
-            sum("states: [OPEN, CLOSED, MERGED]" in q for q in calls), 1,
-            "persisted incomplete merge must force the full-resync query")
+        self.assertEqual(sum("states: [OPEN, CLOSED, MERGED]" in q for q in calls), 1,
+                         "persisted incomplete merge must force the full-resync query")
         self.assertEqual(by_id["PR_open"], authoritative)
 
     def test_cold_cache_runs_no_merged_sweep(self):
@@ -512,8 +510,7 @@ class FetchPullRequests(unittest.TestCase):
         def gql_fn(*_args, **_kwargs):
             return {"user": {"pullRequests": next(pages)}}
 
-        prs, by_id = common.fetch_pull_requests(
-            "t", "me", max_pages=None, gql_fn=gql_fn)
+        prs, by_id = common.fetch_pull_requests("t", "me", max_pages=None, gql_fn=gql_fn)
         self.assertEqual([node["id"] for node in prs], ["PR_1", "PR_2"])
         self.assertEqual(set(by_id), {"PR_1", "PR_2"})
 
