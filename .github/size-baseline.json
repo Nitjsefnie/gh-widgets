@@ -1,6 +1,6 @@
 {
   "trees": {
-    "tests/": 23721
+    "tests/": 23720
   },
   "schema_version": 1,
   "baseline": {
@@ -24,7 +24,7 @@
     "tests/test_impact.py": 903,
     "tests/test_impact_loc.py": 896,
     "tests/test_impact_loc_coverage.py": 615,
-    "tests/test_popularity.py": 579,
+    "tests/test_popularity.py": 578,
     "tests/test_release_workflow.py": 1163,
     "tests/test_render.py": 1122,
     "tests/test_responsiveness.py": 801,
