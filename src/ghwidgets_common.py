@@ -773,12 +773,12 @@ def base_card(C, w, h, body, *, card, title, desc):
 
 
 def stamp_cache_notice(C, svg, fetched_at):
-    # A post-pass, so the renderer signatures stay unchanged.
-    m = re.search(r'height="(\d+)"', svg)
-    y = int(m.group(1)) - 8 if m else 12
-    note = (f'<text x="10" y="{y}" fill="{C["dim"]}" font-size="10">'
-            f'cached data from {xml_escape(fetched_at)}</text>')
-    return svg.replace("</svg>", f"  {note}\n</svg>")
+    # A post-pass; the card grows by a strip for the notice alone.
+    (w, h), *_ = re.findall(r'width="(\d+)" height="(\d+)"', svg)
+    tall = int(h) + 14
+    svg = svg.replace(f'width="{w}" height="{h}"', f'width="{w}" height="{tall}"').replace(f'"0 0 {w} {h}"', f'"0 0 {w} {tall}"')
+    return svg.replace("</svg>", f'  <text x="10" y="{tall - 8}" fill="{C["dim"]}" font-size="10">'
+                                 f'cached data from {xml_escape(fetched_at)}</text>\n</svg>')
 
 
 def atomic_write_text(path, text):
