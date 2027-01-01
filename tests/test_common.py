@@ -946,6 +946,10 @@ class HttpErrorText(unittest.TestCase):
                          'HTTP 502: body unreadable')
 
 
+def issue_page(*nodes, cursor=None):
+    return {"pageInfo": {"hasNextPage": cursor is not None, "endCursor": cursor}, "nodes": list(nodes)}
+
+
 class FetchIssues(unittest.TestCase):
     def paged_gql(self, pages):
         # Set outside __init__ on purpose: fixture state owned by the fake.
@@ -958,28 +962,11 @@ class FetchIssues(unittest.TestCase):
         return _gql
 
     def test_paging_terminates_on_has_next_page_false(self):
-        pages = [
-            {"pageInfo": {"hasNextPage": True, "endCursor": "c1"},
-             "nodes": [{"id": "I_1"}, {"id": "I_2"}]},
-            {"pageInfo": {"hasNextPage": False, "endCursor": None},
-             "nodes": [{"id": "I_3"}]},
-        ]
+        pages = [issue_page({"id": "I_1"}, {"id": "I_2"}, cursor="c1"), issue_page({"id": "I_3"})]
         issues = common.fetch_issues("t", "me", gql_fn=self.paged_gql(pages))
         self.assertEqual([i["id"] for i in issues], ["I_1", "I_2", "I_3"])
-        self.assertEqual(len(self.calls), 2,
-                         "must stop at hasNextPage: false, not max_pages")
-
-    def test_cursor_from_one_page_feeds_the_next(self):
-        pages = [
-            {"pageInfo": {"hasNextPage": True, "endCursor": "c1"},
-             "nodes": []},
-            {"pageInfo": {"hasNextPage": False, "endCursor": None},
-             "nodes": []},
-        ]
-        common.fetch_issues("t", "me", gql_fn=self.paged_gql(pages))
-        self.assertIsNone(self.calls[0]["cursor"],
-                          "first page must start from no cursor")
-        self.assertEqual(self.calls[1]["cursor"], "c1")
+        self.assertEqual([call["cursor"] for call in self.calls], [None, "c1"],
+                         "must feed each cursor on and stop at hasNextPage: false, not max_pages")
 
     def test_cached_issues_are_merged_with_those_updated_since(self):
         def node(number, updated, state="OPEN"):
@@ -987,45 +974,32 @@ class FetchIssues(unittest.TestCase):
         kept = node(1, "2026-12-01T00:00:00Z")
         cached = [node(2, "2026-12-31T09:30:00Z"), kept]
         fresh = [node(3, "2026-12-31T10:00:00Z"), node(2, "2026-12-31T10:05:00Z", "CLOSED")]
-        g = self.paged_gql([{"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": fresh}])
-        issues = common.fetch_issues("t", "me", cached, gql_fn=g)
+        issues = common.fetch_issues("t", "me", cached, gql_fn=self.paged_gql([issue_page(*fresh)]))
         self.assertEqual([call["since"] for call in self.calls], ["2026-12-31T08:30:00+00:00"])
         self.assertEqual(issues, [fresh[1], kept, fresh[0]])
 
     def test_cached_issues_without_an_id_or_update_time_are_all_read_again(self):
-        fresh = [{"id": "I_1"}]
-        g = self.paged_gql([{"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": fresh}])
+        g = self.paged_gql([issue_page({"id": "I_1"})])
         for broken in ({"id": "I_2"}, {"updatedAt": "2026-12-31T09:30:00Z"}):
             with self.subTest(broken=broken):
                 cached = [{"id": "I_3", "updatedAt": "2026-12-31T09:30:00Z"}, broken]
-                self.assertEqual(common.fetch_issues("t", "me", cached, gql_fn=g), fresh)
+                self.assertEqual(common.fetch_issues("t", "me", cached, gql_fn=g), [{"id": "I_1"}])
                 self.assertIsNone(self.calls[-1]["since"])
 
     def test_repages_every_run_without_cached_issues(self):
         # No module state may let a second run skip the fetch.
-        page = [{"pageInfo": {"hasNextPage": False, "endCursor": None},
-                 "nodes": [{"id": "I_1"}]}]
-        g = self.paged_gql(page)
+        g = self.paged_gql([issue_page({"id": "I_1"})])
         first = common.fetch_issues("t", "me", gql_fn=g)
         second = common.fetch_issues("t", "me", gql_fn=g)
-        self.assertEqual(len(self.calls), 2,
-                         "second run must hit the API again, not a cache")
+        self.assertEqual(len(self.calls), 2, "second run must hit the API again, not a cache")
         self.assertEqual(first, second)
 
     def test_explicit_limit_raises_instead_of_returning_partial(self):
         # A server that never says hasNextPage: false must not return a
         # partial snapshot when an explicit safety limit is reached.
-        endless = [
-            {"pageInfo": {"hasNextPage": True, "endCursor": "c1"},
-             "nodes": [{"id": "I"}]},
-            {"pageInfo": {"hasNextPage": True, "endCursor": "c2"},
-             "nodes": [{"id": "I"}]},
-            {"pageInfo": {"hasNextPage": True, "endCursor": "c3"},
-             "nodes": [{"id": "I"}]},
-        ]
+        endless = [issue_page({"id": "I"}, cursor=f"c{n}") for n in (1, 2, 3)]
         with self.assertRaises(common.PaginationLimitError) as raised:
-            common.fetch_issues("t", "me", max_pages=3,
-                                gql_fn=self.paged_gql(endless))
+            common.fetch_issues("t", "me", max_pages=3, gql_fn=self.paged_gql(endless))
         self.assertEqual(len(self.calls), 3)
         self.assertIn("issues", str(raised.exception))
         self.assertIn("c3", str(raised.exception))
@@ -1033,45 +1007,20 @@ class FetchIssues(unittest.TestCase):
     def test_default_pages_past_fifty_until_has_next_page(self):
         # An account past 5,000 authored issues (50 pages of 100) is fetched
         # whole, and the walk still stops at hasNextPage: false.
-        pages = iter([
-            {"pageInfo": {"hasNextPage": n < 50, "endCursor": f"c{n}"},
-             "nodes": [{"id": f"I{n}"}]}
-            for n in range(51)
-        ])
-        nodes = common.fetch_issues(
-            "t", "me", gql_fn=lambda *_args, **_kwargs: {
-                "user": {"issues": next(pages)}})
+        pages = [issue_page({"id": f"I{n}"}, cursor=f"c{n}" if n < 50 else None) for n in range(51)]
+        nodes = common.fetch_issues("t", "me", gql_fn=self.paged_gql(pages))
         self.assertEqual([node["id"] for node in nodes], [f"I{n}" for n in range(51)])
 
-    def test_missing_next_cursor_raises_without_limit(self):
-        def gql_fn(*_args, **_kwargs):
-            return {"user": {"issues": {
-                "pageInfo": {"hasNextPage": True, "endCursor": None},
-                "nodes": [],
-            }}}
-
-        with self.assertRaises(common.PaginationLimitError) as raised:
-            common.fetch_issues("t", "me", max_pages=None, gql_fn=gql_fn)
-        self.assertIn("issues", str(raised.exception))
-        self.assertIn("None", str(raised.exception))
-
-    def test_repeated_next_cursor_raises_without_limit(self):
-        calls = []
-
-        def gql_fn(token, query, variables=None, **_kwargs):
-            self.assertIsNotNone(variables)
-            assert variables is not None
-            calls.append(variables["cursor"])
-            return {"user": {"issues": {
-                "pageInfo": {"hasNextPage": True, "endCursor": "same"},
-                "nodes": [],
-            }}}
-
-        with self.assertRaises(common.PaginationLimitError) as raised:
-            common.fetch_issues("t", "me", max_pages=None, gql_fn=gql_fn)
-        self.assertEqual(calls, [None, "same"])
-        self.assertIn("issues", str(raised.exception))
-        self.assertIn("same", str(raised.exception))
+    def test_a_stalled_cursor_raises_without_limit(self):
+        missing = {"pageInfo": {"hasNextPage": True, "endCursor": None}, "nodes": []}
+        for page, cursors, problem in (
+                (missing, [None], "issues pagination stalled after cursor None: hasNextPage=true but endCursor is missing"),
+                (issue_page(cursor="same"), [None, "same"],
+                 "issues pagination stalled after cursor 'same': endCursor 'same' repeats an earlier cursor")):
+            with self.subTest(page=page), self.assertRaises(common.PaginationLimitError) as raised:
+                common.fetch_issues("t", "me", max_pages=None, gql_fn=self.paged_gql([page]))
+            self.assertEqual([call["cursor"] for call in self.calls], cursors)
+            self.assertEqual(str(raised.exception), problem)
 
 
 class XmlEscape(unittest.TestCase):

@@ -483,6 +483,16 @@ def fetch_public_organizations(login, request_fn=None):
     return public_orgs
 
 
+def advance_cursor(kind, page_info, cursor, seen_cursors):
+    next_cursor = page_info.get("endCursor")
+    if not next_cursor or next_cursor in seen_cursors:
+        problem = (f"endCursor {next_cursor!r} repeats an earlier cursor" if next_cursor
+                   else "hasNextPage=true but endCursor is missing")
+        raise PaginationLimitError(f"{kind} pagination stalled after cursor {cursor!r}: {problem}")
+    seen_cursors.add(next_cursor)
+    return next_cursor
+
+
 # Pagination, visibility and derived sets stay together so membership data cannot leak.
 # pylint: disable=too-many-locals
 def fetch_identity(token, login, gql_fn=None, *, include_environment=True, include_public_orgs=False):
@@ -508,17 +518,7 @@ def fetch_identity(token, login, gql_fn=None, *, include_environment=True, inclu
                 f"after cursor {cursor!r}")
         if not page_info.get("hasNextPage"):
             break
-        next_cursor = page_info.get("endCursor")
-        if not next_cursor:
-            raise PaginationLimitError(
-                "organizations pagination stalled after cursor "
-                f"{cursor!r}: hasNextPage=true but endCursor is missing")
-        if next_cursor in seen_cursors:
-            raise PaginationLimitError(
-                "organizations pagination stalled after cursor "
-                f"{cursor!r}: endCursor {next_cursor!r} repeats an earlier cursor")
-        seen_cursors.add(next_cursor)
-        cursor = next_cursor
+        cursor = advance_cursor("organizations", page_info, cursor, seen_cursors)
 
     orgs = [o["login"] for o in org_nodes]
     public_orgs = []
@@ -645,18 +645,7 @@ def fetch_pull_requests(token, login, cached_prs=None, max_pages: Optional[int] 
         live.extend(node for node in page["nodes"] if node is not None)
         if not page["pageInfo"]["hasNextPage"]:
             break
-        next_cursor = page["pageInfo"].get("endCursor")
-        if not next_cursor:
-            raise PaginationLimitError(
-                "pullRequests pagination stalled after cursor "
-                f"{cursor!r}: hasNextPage=true but endCursor is missing")
-        if next_cursor in seen_cursors:
-            raise PaginationLimitError(
-                "pullRequests pagination stalled after cursor "
-                f"{cursor!r}: endCursor {next_cursor!r} repeats an earlier "
-                "cursor")
-        seen_cursors.add(next_cursor)
-        cursor = next_cursor
+        cursor = advance_cursor("pullRequests", page["pageInfo"], cursor, seen_cursors)
     known = dict(cached_prs or {})
     repair_ids = {
         pid for pid, node in known.items()
@@ -683,8 +672,7 @@ def fetch_pull_requests(token, login, cached_prs=None, max_pages: Optional[int] 
 
 
 def fetch_issues(token, login, cached=None, max_pages: Optional[int] = 1000, gql_fn=None):
-    # With ``cached``, only issues updated since its newest are read (reopening counts; a deleted one stays
-    # until --resync), an hour over for late listings. Reaching ``max_pages`` raises PaginationLimitError.
+    # ``cached`` limits the read to issues updated since its newest, less an hour; deletions wait for --resync.
     g = gql_fn or gql
     since = None
     if cached and all(node.get("id") and node.get("updatedAt") for node in cached):
@@ -705,18 +693,7 @@ def fetch_issues(token, login, cached=None, max_pages: Optional[int] = 1000, gql
         issues.extend(page["nodes"])
         if not page["pageInfo"]["hasNextPage"]:
             break
-        next_cursor = page["pageInfo"].get("endCursor")
-        if not next_cursor:
-            raise PaginationLimitError(
-                "issues pagination stalled after cursor "
-                f"{cursor!r}: hasNextPage=true but endCursor is missing")
-        if next_cursor in seen_cursors:
-            raise PaginationLimitError(
-                "issues pagination stalled after cursor "
-                f"{cursor!r}: endCursor {next_cursor!r} repeats an earlier "
-                "cursor")
-        seen_cursors.add(next_cursor)
-        cursor = next_cursor
+        cursor = advance_cursor("issues", page["pageInfo"], cursor, seen_cursors)
     if since is None:
         return issues
     return list({node["id"]: node for node in [*(cached or []), *issues]}.values())
