@@ -90,18 +90,22 @@ _LAST_ACQUISITION = getattr(ghwidgets_journal, "_LAST_ACQUISITION")
 acquisition = ghwidgets_journal.acquisition
 take_last_acquisition = ghwidgets_journal.take_last_acquisition
 FONT = ghwidgets_cards.FONT
+NARROW = ghwidgets_cards.NARROW
 TableRow = ghwidgets_cards.TableRow
 base_card = ghwidgets_cards.base_card
+both_widths = ghwidgets_cards.both_widths
+card_header = ghwidgets_cards.card_header
 fmt_short = ghwidgets_cards.fmt_short
 fmt_sig = ghwidgets_cards.fmt_sig
 render_score_table = ghwidgets_cards.render_score_table
+shorten = ghwidgets_cards.shorten
 stamp_cache_notice = ghwidgets_cards.stamp_cache_notice
 xml_color = ghwidgets_cards.xml_color
 xml_escape = ghwidgets_cards.xml_escape
 
 
 # Bumped on an interface change; each script pins the version it expects.
-COMMON_VERSION = 22
+COMMON_VERSION = 23
 
 
 # One import-time switch, shared by all instrumentation in this renderer.
@@ -703,6 +707,11 @@ def fetch_issues(token, login, cached=None, max_pages: Optional[int] = 1000, gql
     if since is None:
         return issues
     return list({node["id"]: node for node in [*(cached or []), *issues]}.values())
+
+
+def write_cards(C, out, svgs, fetched_at=None):
+    for name, svg in svgs.items():
+        atomic_write_text(Path(out) / name, stamp_cache_notice(C, svg, fetched_at) if fetched_at else svg)
 
 
 def atomic_write_text(path, text):

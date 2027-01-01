@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """gh-widgets: render the self-hosted "External Responsiveness" SVG."""
 import argparse
+import functools
 import importlib.util
 import os
 import statistics
@@ -28,7 +29,7 @@ def _load_common():
 
 common = _load_common()
 
-REQUIRED_COMMON = 22
+REQUIRED_COMMON = 23
 common.check_version(REQUIRED_COMMON)
 
 # The cache is shared with render-impact.py and this is the schema version it writes; writing a
@@ -43,9 +44,7 @@ STALE_AFTER_H = 24        # cache older than this earns the stamp
 FONT = common.FONT
 THEMES = common.THEMES
 gql = common.gql
-atomic_write_text = common.atomic_write_text
 base_card = common.base_card
-stamp_cache_notice = common.stamp_cache_notice
 
 Row = namedtuple("Row", "raw n hours repo")
 Scored = namedtuple("Scored", "score n hours repo")
@@ -206,22 +205,21 @@ def plural(n, word):
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
-def render_rows(C, y, scored):
+def render_rows(C, y, scored, narrow=False):
     rows = [common.TableRow(row.repo, row.score, (common.fmt_short(row.n), fmt_duration(row.hours)))
             for row in scored]
     return common.render_score_table(
         C, y, rows, [(300, 'PRs', C['cyan']), (390, 'avg wait', C['gold'])],
-        score_label='responsiveness', accent=C['green'], empty='no external PRs yet')
+        score_label='responsiveness', accent=C['green'], empty='no external PRs yet', narrow=narrow)
 
 
-def render_responsiveness(C, scored):
+def render_responsiveness(C, scored, narrow=False):
     # The floor and top-N cut are deliberately not on the card; main() prints them.
     y = 88
-    body = f"""
-  <text x="20" y="34" fill="{C['gold']}" font-size="14" font-weight="600">external responsiveness</text>
-  <text x="20" y="52" fill="{C['dim']}" font-size="11">how fast my work lands outside my own account</text>
-  <line x1="20" y1="64" x2="{CARD_W - 20}" y2="64" stroke="{C['border']}"/>"""
-    parts, y = render_rows(C, y, scored)
+    w, small = common.NARROW if narrow else (CARD_W, 11)
+    body = common.card_header(C, w, small, C['gold'], "external responsiveness",
+                              f"how fast my work lands outside my {'' if narrow else 'own '}account")
+    parts, y = render_rows(C, y, scored, narrow)
     body += "\n  " + "\n  ".join(parts)
     if scored:
         measured_prs = sum(row.n for row in scored)
@@ -231,7 +229,7 @@ def render_responsiveness(C, scored):
                 f"{fmt_duration(median_wait)}.")
     else:
         desc = "No external PRs yet."
-    return base_card(C, CARD_W, y + 10, body,
+    return base_card(C, w, y + 10, body,
                      card="responsiveness",
                      title="External responsiveness", desc=desc)
 
@@ -313,7 +311,7 @@ def build_card(C, prs, insiders, knobs):
     notes = {"shown": len(scored), "ranked": len(rows),
              "excluded_repos": excluded_repos, "excluded_prs": excluded_prs,
              "skipped": skipped, "min_prs": knobs["min_prs"]}
-    return render_responsiveness(C, scored), notes
+    return common.both_widths("responsiveness", functools.partial(render_responsiveness, C, scored)), notes
 
 
 def load_inputs(args, token):
@@ -353,11 +351,9 @@ def main():
         prs, insiders, fallback = load_inputs(args, token)
     stale = fallback.fetched_at if fallback else None
     with common.timing.track('phase', 'render_svg'):
-        svg, notes = build_card(C, prs, insiders, metric_knobs())
-    if stale and cache_is_stale(stale):
-        # The stamp is a caveat shown only when the data is old enough to mislead.
-        svg = stamp_cache_notice(C, svg, stale)
-    atomic_write_text(out / "responsiveness.svg", svg)
+        svgs, notes = build_card(C, prs, insiders, metric_knobs())
+    # The stamp is a caveat shown only when the data is old enough to mislead.
+    common.write_cards(C, out, svgs, stale if stale and cache_is_stale(stale) else None)
 
     if fallback:
         print(f"fetch failed at {fallback.phase}: {fallback.message}; rendered "

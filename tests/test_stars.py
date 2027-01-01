@@ -180,7 +180,7 @@ class InputsAndCLI(unittest.TestCase):
             self.assertEqual(root.findtext('{*}title'), 'Star history for Owner/Repo')
             self.assertTrue((root.findtext('{*}desc') or '').startswith('Owner/Repo:'))
             self.assertIn('Owner/Repo', [node.text for node in root.findall('{*}text')])
-        self.assertEqual(list(self.root.glob('stars-*.svg')), [output])
+        self.assertEqual(sorted(self.root.glob('stars-*.svg')), [self.root / 'stars-owner-repo-narrow.svg', output])
         self.assertEqual(cached['owner/repo']['nameWithOwner'], 'Owner/Repo')
 
     def test_old_cache_uses_configured_spelling_with_lowercase_key_and_filename(self):

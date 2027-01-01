@@ -519,7 +519,7 @@ class CardAndCLI(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'Owner/Repo.*traffic/clones'):
                     popularity.main()
             self.assertEqual(output.read_bytes(), previous)
-            self.assertEqual(list(Path(directory).iterdir()), [output])
+            self.assertEqual(sorted(path.name for path in Path(directory).iterdir()), ['popularity-narrow.svg', 'popularity.svg'])
 
     def test_token_file_env_and_cli_override(self):
         with _ghw_temp.tempdir() as directory:
