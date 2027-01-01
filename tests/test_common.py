@@ -1156,34 +1156,15 @@ class NoreplyAddresses(unittest.TestCase):
 class StampCacheNotice(unittest.TestCase):
     # The stale-cache banner is the only signal a rendered card is not
     # fresh; a silent failure here means a card looks fresh when it is not.
-    C = {"dim": "#8b949e"}
-
-    def test_stale_card_gets_the_banner(self):
-        svg = '<svg xmlns="x" width="400" height="120"></svg>'
-        out = common.stamp_cache_notice(self.C, svg, "2026-07-28 09:00 UTC")
-        self.assertIn("cached data from 2026-07-28 09:00 UTC", out)
-
-    def test_banner_sits_above_the_bottom_edge(self):
-        svg = '<svg xmlns="x" width="400" height="120"></svg>'
-        out = common.stamp_cache_notice(self.C, svg, "now")
-        self.assertIn('y="112"', out)  # height - 8
-
-    def test_banner_lands_inside_the_svg_element(self):
-        svg = '<svg xmlns="x" width="400" height="120"></svg>'
-        out = common.stamp_cache_notice(self.C, svg, "now")
-        self.assertLess(out.index("cached data from"), out.index("</svg>"),
-                        "notice must render inside the closing tag")
-
-    def test_fetched_at_is_escaped_for_svg(self):
-        svg = '<svg height="60"></svg>'
-        out = common.stamp_cache_notice(self.C, svg, 'a<b&"c')
-        self.assertIn("a&lt;b&amp;&quot;c", out)
-        self.assertNotIn('a<b&"c', out)
-
-    def test_missing_height_still_stamps_visibly(self):
-        out = common.stamp_cache_notice(self.C, "<svg></svg>", "now")
-        self.assertIn('y="12"', out)
-        self.assertIn("cached data from now", out)
+    def test_the_notice_gets_a_strip_below_the_card(self):
+        C = common.THEMES["tokyonight"]
+        svg = common.stamp_cache_notice(
+            C, common.base_card(C, 400, 120, '<rect width="9" height="9"/>', card="c", title="t", desc="d"), 'a<b&"c')
+        root = ET.fromstring(svg)
+        self.assertEqual((root.get("height"), root.get("viewBox")), ("134", "0 0 400 134"))
+        self.assertEqual([rect.get("height") for rect in root.findall("{*}rect")], ["134", "134", "134", "9"])
+        self.assertEqual([(text.get("y"), text.text) for text in root.findall("{*}text")],
+                         [("126", 'cached data from a<b&"c')])
 
 
 if __name__ == "__main__":

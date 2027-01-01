@@ -66,12 +66,7 @@ class CardAccessibility(unittest.TestCase):
 
     def test_profile_cards_have_accessible_headlines(self):
         colors = render.THEMES["tokyonight"]
-        user = {
-            "name": "Octo",
-            "login": "octo",
-            "followers": {"totalCount": 12},
-            "repositories": {"totalCount": 4},
-        }
+        user = {"name": "Octo", "login": "octo", "followers": {"totalCount": 12}, "repositories": {"totalCount": 4}}
         self.assert_accessible_card(
             render.render_stats(colors, user, 4, 5, 6, 1234),
             "stats", "GitHub stats",
@@ -107,6 +102,14 @@ class CardAccessibility(unittest.TestCase):
             render.render_languages(render.THEMES["tokyonight"], []),
             "languages", "Top languages", "No language data available.")
 
+    def test_cache_notice_stands_clear_of_the_text_above(self):
+        c, user = render.THEMES["tokyonight"], {"login": "o", "followers": {"totalCount": 1}}
+        for svg in (render.render_stats(c, user, 1, 1, 1, 1), render.render_external(c, 3, 2, 1, 3, 2, 1),
+                    render.render_languages(c, []), render.render_streak(c, 1, 1, 1)):
+            *above, notice = [float(text.get("y", 0)) for text in
+                              ET.fromstring(render.stamp_cache_notice(c, svg, "now")).iter(f"{{{self.SVG_NS}}}text")]
+            self.assertGreaterEqual(notice - max(above), 16)
+
     def test_impact_card_has_accessible_headline_figures(self):
         row = impact.ImpactRow(
             score=1.0, base=1.0, share=50.0, ours=250, total=500,
@@ -120,8 +123,7 @@ class CardAccessibility(unittest.TestCase):
             "250 of 500 lines (50.0%).")
 
     def test_empty_impact_card_describes_empty_state(self):
-        svg = impact.render_impact(
-            impact.THEMES["tokyonight"], [], [], [])
+        svg = impact.render_impact(impact.THEMES["tokyonight"], [], [], [])
 
         self.assert_accessible_card(
             svg, "impact", "External impact",
