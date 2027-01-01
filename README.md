@@ -263,9 +263,16 @@ ranking.
 ## Usage (manual run)
 
 ```sh
-GH_WIDGETS_GH_USER=octocat GH_TOKEN=ghp_xxx GH_WIDGETS_OUT_DIR=./widgets ./src/render.py
-GH_WIDGETS_GH_USER=octocat GH_WIDGETS_GH_TOKEN_FILE=/etc/gh-widget.token GH_WIDGETS_OUT_DIR=/var/www/example/widgets GH_WIDGETS_THEME=catppuccin ./src/render.py
+export GH_WIDGETS_GH_USER=octocat GH_TOKEN=ghp_xxx GH_WIDGETS_OUT_DIR=./widgets GH_WIDGETS_THEME=catppuccin
+GH_WIDGETS_CACHE_FILE=./cache.json ./src/render.py
+./src/render-impact.py --cache-file ./impact-cache.json
+./src/render-responsiveness.py --cache-file ./impact-cache.json
+./src/render-popularity.py
 ```
+
+The caches are named because their default place, `/var/lib/gh-widgets`, is
+writable only for root. The profile cache and the impact cache are two files;
+`render-responsiveness.py` reads the one that `render-impact.py` writes.
 
 To see cards without a token, render the offline fixture that the benchmark
 uses. It writes six of them in both widths (all but `popularity.svg`) for an invented account
@@ -377,7 +384,8 @@ renderer caches the data that cannot change and refetches only what can.
 
 - `GH_WIDGETS_CACHE_FILE` — cache location, default `/var/lib/gh-widgets/cache.json`.
   Missing, unreadable, corrupt, or schema-mismatched caches are not errors: the
-  run falls back to a full fetch.
+  run falls back to a full fetch. A cache that cannot be written is one: the run
+  stops and writes no card.
 - `GH_WIDGETS_REST_CACHE` — REST conditional-GET store (per-URL ETag, body and
   `Link` header) for the popularity renderer's reads of public listings,
   default `/var/lib/gh-widgets/rest-cache.json` under the units. An unchanged

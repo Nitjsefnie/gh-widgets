@@ -121,6 +121,10 @@ class TestRendererInstall(unittest.TestCase):
         assert_no_transaction_files(self, self.destination)
         return proc.stderr
 
+    def test_every_renderer_can_be_started_from_the_checkout(self):
+        renderers = [name for name in RENDERER_SOURCES if name.startswith("src/render")]
+        self.assertEqual([name for name in renderers if not os.access(ROOT / name, os.X_OK)], [])
+
     def test_happy_path_replaces_old_set_with_all_source_bytes(self):
         old_renderer_set(self.destination)
         self.assertNotIn("WARNING", self.install("usage: git-fame [--jobs N]"))
