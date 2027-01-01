@@ -358,8 +358,7 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 - Produces: nothing consumed by later tasks.
 
 **Why this task has a runtime check and not just an install-time one** — copied
-from a sibling repo that learned it the hard way (`Consultest-CZ/kvalita`
-`2bca15f` → `e29fc78` → `f30eed6`). That repo patched a dependency, then needed
+from a sibling repo that learned it the hard way. That repo patched a dependency, then needed
 two follow-up commits: one because the patched wheel reported the *same version*
 as stock so a routine `pip -U` silently reverted it, and one because the guard
 **logged nothing on success**, making a healthy boot indistinguishable from the
@@ -695,7 +694,7 @@ Add the issue and PR URLs to the `CLAUDE.md` note from Task 4 Step 7 so the pin 
 
 Task 4 Steps 5 and 6 add a `check_git_fame()` runtime guard in
 `render-impact.py` and a test that it is noisy on success, following the
-`Consultest-CZ/kvalita` guard pattern. The version-collision half of that
+sibling repo's guard pattern. The version-collision half of that
 pattern is *not* copied: git-fame's `setuptools_scm` version already
 distinguishes the fork build.
 

@@ -44,8 +44,8 @@ subprocesses are the bottleneck even when the actual blame work is small.
 
 ### Guard at run time, not just install time
 
-Adopted from `Consultest-CZ/kvalita`, which hit both failure modes after
-patching a dependency the same way (`2bca15f` → `e29fc78` → `f30eed6`):
+Adopted from a sibling repo, which hit both failure modes after
+patching a dependency the same way:
 
 1. **A patched build that reports stock's version gets silently reverted** by a
    routine `pip -U`. *Not applicable here, verified*: git-fame derives its
