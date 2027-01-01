@@ -2,9 +2,11 @@
 """Render self-hosted GitHub stat SVGs (stdlib only, Python 3.9+)."""
 import argparse
 import importlib.util
+import itertools
 import math
 import os
 import sys
+import unicodedata
 import urllib.error
 from calendar import monthrange
 from collections import namedtuple
@@ -432,9 +434,16 @@ def aggregate_languages(repos):
                   key=lambda x: -x[1])
 
 
+def shorten(text, columns):
+    # A wide (CJK, emoji) character takes two columns of the monospace font.
+    ends = list(itertools.accumulate(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in text))
+    return text if not ends or ends[-1] <= columns else text[:sum(end < columns for end in ends)].rstrip() + "…"
+
+
 def render_stats(C, user, total_repos, total_stars, total_forks,
                  year_contribs, orgs_counted=False):
-    name = user.get("name") or user["login"]
+    full_name = user.get("name") or user["login"]
+    name = shorten(full_name, 39)
     body = f"""
   <text x="20" y="34" fill="{C['blue']}" font-size="16" font-weight="600">{xml_escape(name)}</text>
   <text x="20" y="52" fill="{C['dim']}" font-size="11">@{xml_escape(user['login'])} · github stats</text>
@@ -456,8 +465,9 @@ def render_stats(C, user, total_repos, total_stars, total_forks,
             f"{total_stars}; forks received: {total_forks}; contributions "
             f"in the last year: {year_contribs:,}.")
     if orgs_counted:
-        desc += (" Followers count the account only; organization followers "
-                 "are not included.")
+        desc += " Followers count the account only; organization followers are not included."
+    if name != full_name:
+        desc = f"{full_name}. {desc}"
     return base_card(C, 420, 203, body, card="stats", title="GitHub stats", desc=desc)
 
 
