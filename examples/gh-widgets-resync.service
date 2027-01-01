@@ -1,0 +1,18 @@
+[Unit]
+Description=Weekly full refetch of GitHub stat SVGs
+
+[Service]
+Type=oneshot
+# The same values as in gh-widgets.service.
+Environment=GH_WIDGETS_GH_USER=YOUR_GH_USERNAME
+Environment=GH_WIDGETS_GH_TOKEN_FILE=/etc/gh-widget.token
+Environment=GH_WIDGETS_OUT_DIR=/var/www/example.com/widgets
+Environment=GH_WIDGETS_THEME=tokyonight
+# In this order: responsiveness has no --resync and reads the cache that impact writes.
+# Popularity reads everything on every hourly run.
+ExecStart=/usr/local/bin/render-gh-widgets.py --resync
+ExecStart=/usr/local/bin/render-impact.py --resync
+ExecStart=/usr/local/bin/render-responsiveness.py
+Nice=10
+StandardOutput=journal
+StandardError=journal

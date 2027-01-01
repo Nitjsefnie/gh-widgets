@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly full refetch of GitHub stat SVGs
+
+[Timer]
+OnCalendar=Sun 04:17 UTC
+Persistent=true
+RandomizedDelaySec=5min
+Unit=gh-widgets-resync.service
+
+[Install]
+WantedBy=timers.target
