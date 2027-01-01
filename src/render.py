@@ -204,18 +204,7 @@ def _next_pagination_cursor(
             f"cursor {cursor!r}")
     if not page_info.get("hasNextPage"):
         return None
-
-    next_cursor = page_info.get("endCursor")
-    if not next_cursor:
-        raise common.PaginationLimitError(
-            f"{field} pagination stalled after cursor {cursor!r}: "
-            "hasNextPage=true but endCursor is missing")
-    if next_cursor in seen_cursors:
-        raise common.PaginationLimitError(
-            f"{field} pagination stalled after cursor {cursor!r}: "
-            f"endCursor {next_cursor!r} repeats an earlier cursor")
-    seen_cursors.add(next_cursor)
-    return next_cursor
+    return common.advance_cursor(field, page_info, cursor, seen_cursors)
 
 
 def page_profile_connection(token, query, field, login, max_pages):
