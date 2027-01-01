@@ -6,7 +6,6 @@ import shlex
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -27,6 +26,12 @@ step = sys.argv[1]
     'cache': os.environ.get('GH_WIDGETS_CACHE_FILE'),
     'python': sys.executable, 'path': os.environ['PATH'].split(os.pathsep)[0]}))
 time.sleep(json.loads(os.environ['GH_WIDGETS_STUB_DELAYS']).get(step, 0))
+partner = json.loads(os.environ['GH_WIDGETS_STUB_PARTNERS']).get(step)
+deadline = time.monotonic() + 10
+while partner and not (root / (partner + '.start')).exists():
+    if time.monotonic() > deadline:
+        sys.exit(f'{step}: {partner} did not start while this step ran')
+    time.sleep(0.01)
 failed = os.environ.get('GH_WIDGETS_STUB_FAIL') == step
 if step == 'lookup':
     # Emulate `gh api --jq` over one membership per filter limb: only A and B count.
@@ -42,7 +47,7 @@ sys.exit(7 if failed else 0)
 '''
 
 
-def run_unit(unit, fail='', delays=None, timing='', token_name='prefixed',
+def run_unit(unit, fail='', delays=None, partners=None, timing='', token_name='prefixed',
              python: str | None = sys.executable):
     # pylint: disable=too-many-locals
     """Relocate deployed command paths only; execute the unit's actual argv."""
@@ -91,49 +96,36 @@ def run_unit(unit, fail='', delays=None, timing='', token_name='prefixed',
                     'GH_WIDGETS_CACHE_FILE': str(root / 'profile-cache.json'),
                     'GH_WIDGETS_DEBUG_TIMING': timing,
                     'GH_WIDGETS_STUB_FAIL': fail,
-                    'GH_WIDGETS_STUB_DELAYS': json.dumps(delays or {})})
+                    'GH_WIDGETS_STUB_DELAYS': json.dumps(delays or {}),
+                    'GH_WIDGETS_STUB_PARTNERS': json.dumps(partners or {})})
         # Files, not pipes: communicate() would wait on pipes inherited by children outliving a runner that exits early.
         with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
-            start = time.monotonic()
             result = subprocess.run(argv, env=env, stdout=stdout, stderr=stderr,
                                     text=True, check=False, timeout=20)
-            elapsed = time.monotonic() - start
             stdout.seek(0)
             stderr.seek(0)
             result.stdout = stdout.read().decode()
             result.stderr = stderr.read().decode()
         files = {p.name: p.read_text(encoding='utf-8') for p in root.iterdir()
                  if p.suffix in ('.start', '.end', '.svg')}
-        return result, elapsed, files
+        return result, files
 
 
 @unittest.skipUnless(sys.platform.startswith('linux'),
                      'the deployed units target Linux and use bash EPOCHREALTIME')
 class UnitSchedule(unittest.TestCase):
-    def test_stubbed_wall_is_longest_chain_plus_two_seconds(self):
-        # Chain: 5 * 0.5 = 2.5 s; popularity: 2.5 s. Serial: 5 s > 4.5 s.
-        delays = dict.fromkeys(STEPS, 0.5)
-        delays['popularity'] = 2.5
-        for unit in UNITS:
-            with self.subTest(unit=unit):
-                result, wall, files = run_unit(unit, delays=delays)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual({s for s in STEPS if s + '.end' in files}, set(STEPS))
-                self.assertLessEqual(wall, 2.5 + 2)
-
     def test_dependencies_and_independent_branches_overlap(self):
         for unit in UNITS:
             with self.subTest(unit=unit):
-                result, _, files = run_unit(unit, delays=dict.fromkeys(STEPS, 0.1))
-                self.assertEqual(result.returncode, 0, result.stderr)
+                # Each of the two ends only once the other has started, so a serial schedule fails at any speed.
+                result, files = run_unit(unit, partners={'popularity': 'lookup', 'lookup': 'popularity'})
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
                 starts = {s: json.loads(files[s + '.start'])['time'] for s in STEPS}
                 ends = {s: float(files[s + '.end']) for s in STEPS}
                 for before, after in (('lookup', 'profile'), ('profile', 'impact'),
                                       ('impact', 'responsiveness'),
                                       ('responsiveness', 'stars')):
                     self.assertLessEqual(ends[before], starts[after])
-                self.assertLess(starts['popularity'], ends['stars'])
-                self.assertLess(starts['lookup'], ends['popularity'])
 
     def test_failure_skips_dependents_and_waits_for_all_other_cards(self):
         for unit in UNITS:
@@ -141,7 +133,7 @@ class UnitSchedule(unittest.TestCase):
                 with self.subTest(unit=unit, failed=failed):
                     delays = dict.fromkeys(STEPS, 0.02)
                     delays['popularity'] = 0 if failed == 'popularity' else 0.25
-                    result, _, files = run_unit(
+                    result, files = run_unit(
                         unit, fail=failed, delays=delays)
                     skipped = set(STEPS[index + 1:5]) if index < 5 else set()
                     started = set(STEPS) - skipped
@@ -157,7 +149,7 @@ class UnitSchedule(unittest.TestCase):
     def test_resync_reaches_exactly_profile_and_impact_with_original_paths(self):
         for unit in UNITS:
             with self.subTest(unit=unit):
-                result, _, files = run_unit(unit)
+                result, files = run_unit(unit)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 args = {s: json.loads(files[s + '.start'])['args'] for s in STEPS}
                 resync = ['--resync'] if unit == UNITS[1] else []
@@ -185,7 +177,7 @@ class UnitSchedule(unittest.TestCase):
         for unit in UNITS:
             for timing in ('', '1'):
                 with self.subTest(unit=unit, timing=timing):
-                    result, _, _ = run_unit(unit, timing=timing)
+                    result, _ = run_unit(unit, timing=timing)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stderr, '')
                     lines = result.stdout.splitlines()
@@ -193,7 +185,7 @@ class UnitSchedule(unittest.TestCase):
                     if timing:
                         self.assertRegex(lines[1], r'^orgs-lookup: \d+\.\d+s$')
                     self.assertEqual(len(lines), 2 if timing else 1)
-                    result, _, files = run_unit(unit, fail='lookup', timing=timing)
+                    result, files = run_unit(unit, fail='lookup', timing=timing)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertNotIn('profile.start', files)
 
@@ -206,7 +198,7 @@ class UnitSchedule(unittest.TestCase):
         for unit in UNITS:
             for token_name, served in scenarios:
                 with self.subTest(unit=unit, token=token_name):
-                    result, _, files = run_unit(unit, token_name=token_name)
+                    result, files = run_unit(unit, token_name=token_name)
                     if served:
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertIn('profile.start', files)
@@ -224,17 +216,17 @@ class UnitSchedule(unittest.TestCase):
                 capture_output=True, text=True, check=True).stdout.strip()
             for unit in UNITS:
                 with self.subTest(unit=unit):
-                    result, _, files = run_unit(unit, python=str(selected))
+                    result, files = run_unit(unit, python=str(selected))
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stdout, f'python: {platform.python_version()} {selected}\n')
                     for step in STEPS[1:]:
                         start = json.loads(files[step + '.start'])
                         self.assertEqual((start['python'], start['path']), (str(selected), scripts))
-            result, _, files = run_unit(UNITS[0], python=str(Path(directory) / 'missing'))
+            result, files = run_unit(UNITS[0], python=str(Path(directory) / 'missing'))
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(files, {})
         unset = subprocess.run(['python3', '-c', 'import sys; print(sys.executable)'],
                                capture_output=True, text=True, check=True).stdout.strip()
-        result, _, files = run_unit(UNITS[0], python=None)
+        result, files = run_unit(UNITS[0], python=None)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(files['impact.start'])['python'], unset)
