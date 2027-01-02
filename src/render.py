@@ -188,6 +188,11 @@ query($login: String!, $cursor: String) {
 # real account. Reaching it raises, because a partial profile silently under-reports.
 PROFILE_MAX_PAGES = 50
 
+# The starred-repositories walk alone can exceed the profile bound: a real account has
+# starred 49,739 repositories, past 50 pages of 100. It carries the same 1,000-page bound
+# as issues and pull requests, while the organization and repository walks keep 50.
+STARRED_MAX_PAGES = 1000
+
 
 def _next_pagination_cursor(
         field, cursor, pages, max_pages, seen_cursors,
@@ -311,7 +316,8 @@ def fetch(token, login, cached_days=None, max_pages=PROFILE_MAX_PAGES):
                              token, REPO_QUERY, "repositories", login, max_pages),
                  pool.submit(fetch_extra_org_stats, token, extra_org_logins(), max_pages),
                  pool.submit(page_profile_connection,
-                             token, STARRED_QUERY, "starredRepositories", login, max_pages)]
+                             token, STARRED_QUERY, "starredRepositories", login,
+                             STARRED_MAX_PAGES)]
         user = tasks[0].result()[0]
         user["repositories"] = tasks[1].result()[1]
         user["extraOrgStats"] = tasks[2].result()
