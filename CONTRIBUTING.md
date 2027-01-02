@@ -203,7 +203,9 @@ The other workflow files in `.github/workflows/` are:
 - `scorecard.yml` — retries a failed artifact upload twice inline to recover
   from transient failures within Scorecard's list of allowed actions.
 - `audit.yml` — scans `requirements/*.txt` and installs the audit tool from
-  `requirements/pip-audit.txt`, alongside the other pinned toolchains.
+  `requirements/pip-audit.txt`, alongside the other pinned toolchains. A pull
+  request runs it only as a leg of `tests`; a push to `main` also runs it on its
+  own, for the `pip-audit` check `release` waits for.
 - `secrets.yml` — checks whether the tree or full Git history carries a
   credential with `Nitjsefnie-Actions/secret-scan`, which runs gitleaks 8.30.1
   with no file exempt by its path alone. Its daily cron
